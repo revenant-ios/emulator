@@ -6,18 +6,18 @@ The emulator boots a firmware's own userland (launchd, the daemons, SpringBoard 
 
 ## Build and test
 
-From the top of revenant:
+From the top of this repository:
 
 ```sh
-xmake f -P . -y -m release --component=emulator
+xmake f -P . -y -m release
 xmake build -P . emulator
 xmake test -P .
 ```
 
-Requirements, options and how to boot a root filesystem are in [build, run and test](../docs/guides/emulator/build-and-test.md). Every document is listed in [the documentation index](../docs/README.md).
+Requirements, options and how to boot a root filesystem are in [build, run and test](docs/guides/build-and-test.md). Every document is listed in [the documentation index](docs/README.md). Revenant, [github.com/revenant-ios/revenant](https://github.com/revenant-ios/revenant), runs this repository as its package `emulator` for `xmake emulate`; the commit it pins is in its `packages/e/emulator/xmake.lua`.
 
 ## License
 
-MPL-2.0. The licence text is `LICENSES/MPL-2.0.txt`, and [the notice](../docs/reference/emulator/notice.md) holds the notices to ship with a binary.
+MPL-2.0. The licence text is in [LICENSE](LICENSE), and [the notice](docs/reference/notice.md) holds the notices to ship with a binary.
 
 Built with Claude (Anthropic). This project is developed with AI assistance, openly; see the commit history.

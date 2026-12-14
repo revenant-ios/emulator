@@ -2,6 +2,16 @@
 -- License, v. 2.0. If a copy of the MPL was not distributed with this
 -- file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+set_project("emulator")
+set_xmakever("3.1.3")
+
+add_rules("mode.release", "mode.debug")
+add_rules("plugin.compile_commands.autoupdate", {outputdir = "build"})
+set_defaultmode("release")
+
+add_repositories("revenant https://github.com/revenant-ios/revenant.git bb51bf9fd77402503e5ca66be4ef787d947b251f")
+add_addons("revenant v0.8.18")
+
 option("emulator_vulkan")
     set_default(true)
     set_showmenu(true)
@@ -31,11 +41,6 @@ option("emulator_dynarmic_test_emit_failure")
     set_showmenu(true)
     set_description("Compile Dynarmic's portable-emit fault injection, for tests")
 option_end()
-
-local component = get_config("component")
-if (component ~= "" and component ~= "emulator") or is_plat("iphoneos") then
-    return
-end
 
 local host = {plat = "macosx", arch = "arm64"}
 add_requires("revenant@dynarmic 6.7.0", table.join(host, {alias = "dynarmic",
