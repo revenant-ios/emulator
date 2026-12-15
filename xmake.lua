@@ -9,9 +9,11 @@ add_rules("mode.release", "mode.debug")
 add_rules("plugin.compile_commands.autoupdate", {outputdir = "build"})
 set_defaultmode("release")
 
-local toolchain = "58a38f9032bc0732cdd5dbff5d3ca57ded362f8e"
+set_policy("package.requires_lock", true)
 
-add_repositories("toolchain-index https://github.com/revenant-ios/toolchain.git addon-index-0.8.23")
+local toolchain = "f30b65387d8a72fcb655b76627a29c4f1b7d5781"
+
+add_repositories("toolchain-index https://github.com/revenant-ios/toolchain.git main")
 add_addons("toolchain " .. toolchain)
 add_repositories("revenant https://github.com/revenant-ios/revenant.git main")
 includes("@addon/toolchain/toolchain")
@@ -51,7 +53,7 @@ add_requires("revenant@dynarmic 6.7.0", table.join(host, {alias = "dynarmic",
              configs = {test_emit_failure = has_config("emulator_dynarmic_test_emit_failure")}}))
 add_requires("revenant@boost 1.81.0", table.join(host, {alias = "boost"}))
 add_requires("revenant@openssl 4.0.2", {alias = "openssl"})
-add_requires("toolchain@libplist 2.7.0", {alias = "libplist"})
+add_requires("xmake-repo@libplist 2.7.0", table.join(host, {alias = "libplist", system = false}))
 add_requires("libpng", "libjpeg-turbo", table.join(host, {system = false}))
 if has_config("emulator_vulkan") then
     add_requires("vulkan-headers 1.4.335+0", "vulkan-loader 1.4.335+0", table.join(host, {system = false}))
