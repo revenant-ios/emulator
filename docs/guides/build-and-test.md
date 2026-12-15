@@ -4,7 +4,7 @@
 
 - macOS on Apple silicon, xmake 3.1.2 or later, and a C++20 compiler (Apple clang).
 - Every library comes as an xmake package, installed by the first configure. Dynarmic, Boost, OpenSSL, libplist and
-  SwiftShader come from revenant's package repository, `packages/`; libpng,
+  SwiftShader come from revenant's package repository, `packages/`, and libplist from the toolchain's, `toolchain@libplist`; libpng,
   libjpeg-turbo, the Vulkan headers, loader and memory allocator, and the glslang library (the shader compiler of
   `src/glsl`), come from xmake's. SDL2 (a window) and FFmpeg (compressed audio) are optional.
 - Nothing to install to draw. The build takes SwiftShader (Revenant's `swiftshader` package, a Vulkan driver on the
@@ -29,7 +29,7 @@ The configure takes the emulator's packages from revenant's package repository, 
 `add_repositories`. The options are `--emulator_vulkan` (on), `--emulator_sdl`, `--emulator_ffmpeg`, `--emulator_lto` (on, release only)
 and `--emulator_dynarmic_test_emit_failure`, given to `xmake f -P .`; `xmake f -P . --menu` lists them. Boost is the 1.81.0 release.
 
-Revenant takes this repository as its package `emulator`, pinned to one commit in `packages/e/emulator/xmake.lua`, and `xmake emulate` runs the program that package builds; the port's task is described in [the emulator skill](https://github.com/revenant-ios/revenant/blob/main/.claude/skills/emulator-session/SKILL.md).
+The toolchain, [revenant-ios/toolchain](https://github.com/revenant-ios/toolchain), takes this repository as its package `emulator`, pinned to one commit in its `packages/e/emulator/xmake.lua`, and `xmake emulate` runs the program that package builds; the port's task is described in [the emulator skill](https://github.com/revenant-ios/revenant/blob/main/.claude/skills/emulator-session/SKILL.md).
 
 The program is `build/macosx/arm64/release/emulator`.
 

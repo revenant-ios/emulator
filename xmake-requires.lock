@@ -1,0 +1,159 @@
+{
+    __meta__ = {
+        version = "1.0"
+    },
+    ["macosx|arm64"] = {
+        ["autoconf#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "2.73"
+        },
+        ["automake#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "1.17"
+        },
+        ["autotools#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "latest"
+        },
+        ["cmake#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "4.5.1"
+        },
+        ["glslang 1.4.335+0#13ccf158"] = {
+            repo = {
+                branch = "main",
+                commit = "bfe1e9c0c7e1012b26a36dee59e46947087bf058",
+                url = "https://github.com/revenant-ios/revenant.git"
+            },
+            version = "1.4.335+0"
+        },
+        ["libjpeg-turbo#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "3.1.4+1"
+        },
+        ["libpng#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "v1.6.59"
+        },
+        ["libtool#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "2.6.0"
+        },
+        ["m4#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "1.4.21"
+        },
+        ["ninja#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "v1.13.2"
+        },
+        ["revenant@boost 1.81.0#f56260b5"] = {
+            repo = {
+                branch = "main",
+                commit = "bfe1e9c0c7e1012b26a36dee59e46947087bf058",
+                url = "https://github.com/revenant-ios/revenant.git"
+            },
+            version = "1.81.0"
+        },
+        ["revenant@dynarmic 6.7.0#c5eb3830"] = {
+            repo = {
+                branch = "main",
+                commit = "bfe1e9c0c7e1012b26a36dee59e46947087bf058",
+                url = "https://github.com/revenant-ios/revenant.git"
+            },
+            version = "6.7.0"
+        },
+        ["revenant@openssl 4.0.2#f56260b5"] = {
+            repo = {
+                branch = "main",
+                commit = "bfe1e9c0c7e1012b26a36dee59e46947087bf058",
+                url = "https://github.com/revenant-ios/revenant.git"
+            },
+            version = "4.0.2"
+        },
+        ["revenant@swiftshader#f56260b5"] = {
+            repo = {
+                branch = "main",
+                commit = "bfe1e9c0c7e1012b26a36dee59e46947087bf058",
+                url = "https://github.com/revenant-ios/revenant.git"
+            },
+            version = "2026.09.16"
+        },
+        ["vulkan-headers 1.4.335+0#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "1.4.335+0"
+        },
+        ["vulkan-loader 1.4.335+0#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "1.4.335+0"
+        },
+        ["vulkan-memory-allocator v3.4.0#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "v3.4.0"
+        },
+        ["xmake-repo@libplist 2.7.0#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "2.7.0"
+        },
+        ["zlib#f56260b5"] = {
+            repo = {
+                branch = "main",
+                commit = "bfe1e9c0c7e1012b26a36dee59e46947087bf058",
+                url = "https://github.com/revenant-ios/revenant.git"
+            },
+            version = "v1.3.2"
+        }
+    }
+}

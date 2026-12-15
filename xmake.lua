@@ -9,8 +9,14 @@ add_rules("mode.release", "mode.debug")
 add_rules("plugin.compile_commands.autoupdate", {outputdir = "build"})
 set_defaultmode("release")
 
-add_repositories("revenant https://github.com/revenant-ios/revenant.git bb51bf9fd77402503e5ca66be4ef787d947b251f")
-add_addons("revenant v0.8.18")
+set_policy("package.requires_lock", true)
+
+local toolchain = "f30b65387d8a72fcb655b76627a29c4f1b7d5781"
+
+add_repositories("toolchain-index https://github.com/revenant-ios/toolchain.git main")
+add_addons("toolchain " .. toolchain)
+add_repositories("revenant https://github.com/revenant-ios/revenant.git main")
+includes("@addon/toolchain/toolchain")
 
 option("emulator_vulkan")
     set_default(true)
@@ -47,7 +53,7 @@ add_requires("revenant@dynarmic 6.7.0", table.join(host, {alias = "dynarmic",
              configs = {test_emit_failure = has_config("emulator_dynarmic_test_emit_failure")}}))
 add_requires("revenant@boost 1.81.0", table.join(host, {alias = "boost"}))
 add_requires("revenant@openssl 4.0.2", {alias = "openssl"})
-add_requires("revenant@libplist 2.7.0", {alias = "libplist"})
+add_requires("xmake-repo@libplist 2.7.0", table.join(host, {alias = "libplist", system = false}))
 add_requires("libpng", "libjpeg-turbo", table.join(host, {system = false}))
 if has_config("emulator_vulkan") then
     add_requires("vulkan-headers 1.4.335+0", "vulkan-loader 1.4.335+0", table.join(host, {system = false}))

@@ -1,11 +1,12 @@
 set_project("emulatoritprobe")
 set_version("0.0.1")
-local root = os.getenv("REVENANT_ROOT") or path.join(os.scriptdir(), "../../../..")
-add_repositories("revenant " .. root)
-includes(path.join(root, "toolchain"))
+local root = os.getenv("REVENANT_ROOT") or error("REVENANT_ROOT names a revenant checkout")
+includes(path.join(root, "pin.lua"))
 set_config("apple_minimum", "6.0")
-includes(path.join(root, "toolchain", "includes", "apple-ios"))
-includes(path.join(root, "toolchain", "includes", "emulate"))
+if toolchain_ready() then
+    toolchain_include("apple-ios")
+    toolchain_include("emulate")
+end
 set_allowedplats("iphoneos")
 set_allowedarchs("iphoneos|armv7")
 set_defaultplat("iphoneos")
