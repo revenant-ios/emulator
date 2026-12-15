@@ -53,6 +53,7 @@ add_requires("revenant@dynarmic 6.7.0", table.join(host, {alias = "dynarmic",
              configs = {test_emit_failure = has_config("emulator_dynarmic_test_emit_failure")}}))
 add_requires("revenant@boost 1.81.0", table.join(host, {alias = "boost"}))
 add_requires("revenant@openssl 4.0.2", {alias = "openssl"})
+add_requires("m4 1.4.21", {host = true})
 add_requires("xmake-repo@libplist 2.7.0", table.join(host, {alias = "libplist", system = false}))
 add_requires("libpng", "libjpeg-turbo", table.join(host, {system = false}))
 if has_config("emulator_vulkan") then
