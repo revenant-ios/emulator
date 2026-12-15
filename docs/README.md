@@ -2,7 +2,7 @@
 
 The documents of the emulator, by kind ([Diátaxis](https://diataxis.fr)): guides do one task, references are facts to look up, and explanations say why.
 
-The emulator is one of the members of [revenant](https://github.com/revenant-ios/revenant). Paths in these documents are relative to this repository when they begin with `src/`, `include/`, `tests/` or `tools/`. Paths that begin with `toolchain/`, `packages/`, `frameworks/` or `.claude/` are in revenant.
+The emulator is one of the members of [revenant](https://github.com/revenant-ios/revenant). Paths in these documents are relative to this repository when they begin with `src/`, `include/`, `tests/` or `tools/`. Paths that begin with `packages/`, `frameworks/` or `.claude/` are in revenant. Paths written `toolchain:<path>` are in [revenant-ios/toolchain](https://github.com/revenant-ios/toolchain).
 
 ## Emulator
 
