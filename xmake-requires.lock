@@ -67,7 +67,7 @@
             },
             version = "2.6.0"
         },
-        ["m4 1.4.21#f56260b5"] = {
+        ["m4#f56260b5"] = {
             repo = {
                 branch = "master",
                 commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
