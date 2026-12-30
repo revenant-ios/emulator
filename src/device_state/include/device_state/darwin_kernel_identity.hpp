@@ -22,6 +22,7 @@ struct DarwinKernelIdentity {
     std::uint32_t operating_system_revision { 199506 };
     std::string version;
     std::string build_version;
+    std::string boot_arguments;
 };
 
 }

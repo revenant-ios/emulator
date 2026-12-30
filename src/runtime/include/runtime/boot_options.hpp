@@ -38,6 +38,7 @@ struct BootOptions {
     std::filesystem::path host_cache;
     std::optional<std::string> catalog;
     std::optional<std::string> ios_build;
+    std::string boot_arguments;
     DeviceModel device { DeviceModel::default_model() };
     std::optional<DisplayGeometry> display_geometry;
     std::string binary { "/sbin/launchd" };

@@ -43,6 +43,10 @@ build/macosx/arm64/release/emulator boot --rootfs "$ROOTFS" --device iPhone4,1 -
 `emulator --help` lists every verb: `profile`, `abi`, `inspect`, `catalog`, `firmware prepare`, `disasm`, `boot`,
 `smoke` and `benchmark`.
 
+`--boot-args ARGUMENTS` sets the kernel's boot arguments, which a guest reads as `kern.bootargs`; without it they are empty,
+as on a device that nobody changed. `launchctl` of iOS 6 loads a job that is not Apple's only with
+`cs_enforcement_disable=1` among them, which is what a jailbreak leaves there.
+
 `--control-stdin` reads commands such as `status`, `threads NAME` and `snapshot PATH` from standard input while a
 guest runs; [the control surface](../reference/control-surface.md) lists them. `--gdb PORT` waits for a
 debugger. A guest runs slower than a device, so `--time-scale 10` makes its clocks run at a tenth of the host's,

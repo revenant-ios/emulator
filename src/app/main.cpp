@@ -89,6 +89,7 @@ std::string usage()
            "(--symbol NAME | --address ADDR) [--device PROFILE] [--count N] "
            "[--shared-cache GUEST_PATH] [--thumb]\n"
            "  emulator boot --rootfs DIR [--device PROFILE] [--ios-build CODE] "
+           "[--boot-args ARGUMENTS] "
            "[--binary /sbin/launchd] [--guest-command COMMAND] [--ticks N] "
            "[--census-output FILE] [--snapshot-out FILE] [--snapshot-in FILE] "
            "[--cores N] [--jit-cache-mib 8..512] "
@@ -1061,6 +1062,7 @@ void boot(const std::vector<std::string>& args, Output& output)
     options.host_cache = host_cache_directory(args, options.rootfs);
     options.catalog = option(args, "--catalog");
     options.ios_build = ios_build_option(args);
+    options.boot_arguments = option(args, "--boot-args").value_or("");
     options.device = select_device_model(args);
     options.gles_backend = parse_gles_backend(args);
     options.binary = option(args, "--binary").value_or("/sbin/launchd");

@@ -209,8 +209,12 @@ void EmulatorSession::run()
     auto& output = output_;
     if (options.rootfs.empty())
         throw std::invalid_argument { "boot requires a firmware rootfs" };
-    const auto darwin_configuration = resolve_darwin_configuration(
-        options.rootfs, options.ios_build);
+    const auto darwin_configuration = [&options] {
+        auto configuration =
+            resolve_darwin_configuration(options.rootfs, options.ios_build);
+        configuration.identity.boot_arguments = options.boot_arguments;
+        return configuration;
+    }();
     if (darwin_configuration.abi_source == DarwinAbiSource::Unresolved) {
         throw std::runtime_error {
             "cannot select Darwin/ABI configuration: firmware iOS build is " +
