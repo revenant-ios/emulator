@@ -55,19 +55,21 @@ add_requires("revenant@boost 1.81.0", table.join(host, {alias = "boost"}))
 add_requires("revenant@openssl 4.0.2", {alias = "openssl"})
 add_requireconfs("**.m4", {version = "1.4.21", system = false})
 add_requires("xmake-repo@libplist 2.7.0", table.join(host, {alias = "libplist", system = false}))
-add_requires("libpng", "libjpeg-turbo", table.join(host, {system = false}))
+add_requires("xmake-repo@libpng v1.6.59", table.join(host, {alias = "libpng", system = false}))
+add_requires("xmake-repo@libjpeg-turbo 3.1.4+1", table.join(host, {alias = "libjpeg-turbo", system = false}))
 if has_config("emulator_vulkan") then
-    add_requires("vulkan-headers 1.4.335+0", "vulkan-loader 1.4.335+0", table.join(host, {system = false}))
-    add_requires("vulkan-memory-allocator v3.4.0", table.join(host, {system = false}))
+    add_requires("xmake-repo@vulkan-headers 1.4.335+0", table.join(host, {alias = "vulkan-headers", system = false}))
+    add_requires("xmake-repo@vulkan-loader 1.4.335+0", table.join(host, {alias = "vulkan-loader", system = false}))
+    add_requires("xmake-repo@vulkan-memory-allocator v3.4.0", table.join(host, {alias = "vulkan-memory-allocator", system = false}))
     add_requireconfs("vulkan-memory-allocator.vulkan-headers", {version = "1.4.335+0", override = true, system = false})
-    add_requires("glslang 1.4.335+0", table.join(host, {system = false, configs = {default_resource_limits = true, hlsl = false}}))
+    add_requires("revenant@glslang 1.4.335+0", table.join(host, {alias = "glslang", system = false, configs = {default_resource_limits = true, hlsl = false}}))
     add_requires("revenant@swiftshader", {alias = "swiftshader"})
 end
 if has_config("emulator_sdl") then
-    add_requires("libsdl2", table.join(host, {system = false}))
+    add_requires("xmake-repo@libsdl2 2.32.10", table.join(host, {alias = "libsdl2", system = false}))
 end
 if has_config("emulator_ffmpeg") then
-    add_requires("ffmpeg", table.join(host, {system = false}))
+    add_requires("xmake-repo@ffmpeg 7.1", table.join(host, {alias = "ffmpeg", system = false, configs = {gpl = false}}))
 end
 
 rule("emulator.module")
