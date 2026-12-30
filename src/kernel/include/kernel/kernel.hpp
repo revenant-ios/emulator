@@ -178,7 +178,7 @@ public:
         std::optional<bool> activated = std::nullopt,
         LockdownCapabilities lockdown_capabilities = { },
         std::optional<DarwinKernelConfiguration> configuration = std::nullopt,
-        std::shared_ptr<hfs::GuestIdTable> guest_ids = nullptr);
+        std::shared_ptr<hfs::GuestIdTable> guest_ids = std::make_shared<hfs::GuestIdTable>());
 
     static constexpr std::uint64_t kDefaultRandomSeed = 0x69a5'1e8d'4c3b'2701ULL;
     void seed_random(std::uint64_t seed);

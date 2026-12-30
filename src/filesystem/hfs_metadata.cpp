@@ -378,28 +378,18 @@ MetadataProvider::MetadataProvider(
 {
 }
 
-std::optional<std::uint32_t> MetadataProvider::table_id(std::uint64_t device,
+std::uint32_t MetadataProvider::table_id(std::uint64_t device,
     std::uint64_t inode, const std::filesystem::path& path) const
 {
-    if (!guest_ids_)
-        return std::nullopt;
     const auto guest_path =
         path.lexically_normal().lexically_relative(root_).generic_string();
     return guest_ids_->id_for(
         GuestIdTable::Identity { device, inode }, guest_path);
 }
 
-std::uint32_t MetadataProvider::guest_path_id(
-    const std::filesystem::path& path) const
-{
-    return path_catalog_id(root_, path);
-}
-
 std::optional<GuestIdTable::Identity> MetadataProvider::last_link_identity(
     const std::filesystem::path& path) const
 {
-    if (!guest_ids_)
-        return std::nullopt;
     struct stat status { };
     if (::lstat(path.c_str(), &status) != 0)
         return std::nullopt;
@@ -424,8 +414,7 @@ bool MetadataProvider::remove_name(
 
 void MetadataProvider::forget(const GuestIdTable::Identity& identity) const
 {
-    if (guest_ids_)
-        guest_ids_->forget(identity);
+    guest_ids_->forget(identity);
 }
 
 std::uint64_t XattrCache::epoch() const
@@ -547,8 +536,7 @@ std::optional<Metadata> MetadataProvider::query(
         numeric_xattr(path, "user.hfsfuse.record.bsd_flags", follow_symlink)
             .value_or(0);
     result.link_count = static_cast<std::uint32_t>(status.st_nlink);
-    result.permanent_id = table_id(status.st_dev, status.st_ino, path)
-                              .value_or(path_catalog_id(root_, path));
+    result.permanent_id = table_id(status.st_dev, status.st_ino, path);
     result.catalog_id =
         is_root ? hfs_root_catalog_id
         : status.st_nlink > 1
@@ -569,8 +557,7 @@ std::optional<Metadata> MetadataProvider::query(
             result.parent_catalog_id = hfs_root_catalog_id;
         } else {
             result.parent_catalog_id =
-                table_id(parent_status.st_dev, parent_status.st_ino, parent)
-                    .value_or(path_catalog_id(root_, parent));
+                table_id(parent_status.st_dev, parent_status.st_ino, parent);
         }
     }
     result.data_length = S_ISREG(status.st_mode)
