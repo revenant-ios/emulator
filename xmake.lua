@@ -139,6 +139,13 @@ target("emulator_load_average_test")
     add_deps("emulator_foundation_block_profile")
     add_tests("load_average")
 
+target("emulator_kernel_names_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/kernel_names_test.cpp")
+    add_deps("emulator_kernel")
+    add_tests("kernel_names")
+
 target("emulator_interface_counters_test")
     set_kind("binary")
     set_default(false)

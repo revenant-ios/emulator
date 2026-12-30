@@ -54,6 +54,8 @@ namespace {
         NamedObject { "kern.netboot", control_kernel, 40 },
         NamedObject { "kern.osversion", control_kernel, kernel_build_version,
             readable | string_type, "A" },
+        NamedObject { "kern.bootargs", control_kernel, kernel_boot_arguments,
+            readable | string_type, "A" },
         NamedObject { "hw.machine", control_hardware, hardware_machine,
             readable | string_type, "A" },
         NamedObject { "hw.model", control_hardware, hardware_model,

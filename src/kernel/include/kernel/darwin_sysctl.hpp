@@ -48,6 +48,7 @@ inline constexpr std::uint32_t kernel_maximum_files_per_process = 29;
 inline constexpr std::uint32_t kernel_process_arguments = 38;
 inline constexpr std::uint32_t kernel_process_arguments2 = 49;
 inline constexpr std::uint32_t kernel_build_version = 65;
+inline constexpr std::uint32_t kernel_boot_arguments = 0x100;
 inline constexpr std::uint32_t kernel_process_all = 0;
 inline constexpr std::uint32_t kernel_process_id = 1;
 inline constexpr std::uint32_t kernel_process_pgrp = 2;

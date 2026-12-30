@@ -2222,6 +2222,9 @@ void CompatibilityKernel::dispatch_bsd_events(Cpu& cpu, std::uint32_t number)
             case darwin::sysctl::kernel_build_version:
                 write_read_only_string(identity.build_version);
                 return;
+            case darwin::sysctl::kernel_boot_arguments:
+                write_read_only_string(identity.boot_arguments);
+                return;
             case darwin::sysctl::kernel_boot_time: {
                 const auto boot = shared_state_->clock.boot_time();
                 const std::array<std::uint32_t, 2> timeval {
