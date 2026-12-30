@@ -86,6 +86,24 @@ void removed_name_does_not_leak_its_value(const fs::path& root)
         "a file created after removal reads its own xattr");
 }
 
+void a_file_keeps_its_number_under_every_name(const fs::path& root)
+{
+    const emulator::hfs::MetadataProvider provider { root };
+    const auto number = [&](const fs::path& path) {
+        const auto metadata = provider.query(path, false);
+        return metadata ? metadata->permanent_id : 0U;
+    };
+    fs::create_directory(root / "folder");
+    std::ofstream { root / "folder" / "file" } << "contents";
+    const auto first = number(root / "folder" / "file");
+    fs::create_hard_link(root / "folder" / "file", root / "link");
+    expect(first != 0U && number(root / "link") == first,
+        "a hard link has the number of the file it names");
+    fs::rename(root / "folder", root / "moved");
+    expect(number(root / "moved" / "file") == first,
+        "a file keeps its number when its folder is renamed");
+}
+
 }
 
 int main()
@@ -97,6 +115,7 @@ int main()
     fs::create_directories(root);
     cached_value_survives_host_changes_until_invalidated(root);
     removed_name_does_not_leak_its_value(root);
+    a_file_keeps_its_number_under_every_name(root);
     fs::remove_all(root, error);
     if (failures != 0) {
         std::cerr << failures << " metadata cache check(s) failed\n";

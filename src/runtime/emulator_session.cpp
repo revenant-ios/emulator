@@ -323,8 +323,7 @@ void EmulatorSession::run()
     }
     const auto ticks_option = options.ticks;
     const auto bounded_execution = ticks_option.has_value();
-    const std::shared_ptr<hfs::GuestIdTable> guest_ids =
-        bounded_execution ? std::make_shared<hfs::GuestIdTable>() : nullptr;
+    const auto guest_ids = std::make_shared<hfs::GuestIdTable>();
     const auto device_time_policy =
         bounded_execution ? DeviceTimePolicy::DeterministicExecution
         : options.windowed || options.gdb_port.has_value()
