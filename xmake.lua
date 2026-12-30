@@ -146,6 +146,13 @@ target("emulator_kernel_names_test")
     add_deps("emulator_kernel")
     add_tests("kernel_names")
 
+target("emulator_directory_listings_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/directory_listings_test.cpp")
+    add_deps("emulator_kernel")
+    add_tests("directory_listings")
+
 target("emulator_interface_counters_test")
     set_kind("binary")
     set_default(false)

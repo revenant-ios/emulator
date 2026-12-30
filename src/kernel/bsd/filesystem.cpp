@@ -1437,8 +1437,12 @@ void CompatibilityKernel::dispatch_bsd_filesystem(
             return;
         }
         const auto cache_key = descriptor->second.lexically_normal();
-        auto cached_entries = directory_entries_cache_.find(cache_key);
-        if (cached_entries == directory_entries_cache_.end()) {
+        const auto generation =
+            shared_state_->guest_file_generation_registry->observe(cache_key)
+                .generation;
+        const auto* listing = directory_entries_cache_.find(
+            cache_key, generation, file_offsets_[fd] != 0U);
+        if (!listing) {
             const auto current_metadata =
                 query_hfs_metadata(descriptor->second, true, false);
             const auto parent_path = descriptor->second == rootfs_
@@ -1514,11 +1518,10 @@ void CompatibilityKernel::dispatch_bsd_filesystem(
                 [](const DirectoryEntry& lhs, const DirectoryEntry& rhs) {
                     return lhs.name < rhs.name;
                 });
-            cached_entries =
-                directory_entries_cache_.emplace(cache_key, std::move(entries))
-                    .first;
+            listing = &directory_entries_cache_.store(
+                cache_key, generation, std::move(entries));
         }
-        const auto& entries = cached_entries->second;
+        const auto& entries = *listing;
         auto entry_index = static_cast<std::size_t>(file_offsets_[fd]);
         if (entry_index > entries.size())
             entry_index = entries.size();

@@ -34,6 +34,7 @@
 #include "foundation/load_average.hpp"
 #include "network/apple80211_event_stream.hpp"
 #include "network/apple80211_hle.hpp"
+#include "kernel/directory_listings.hpp"
 #include "network/host_readiness.hpp"
 #include "media/audio.hpp"
 #include "media/audio_toolbox_hle.hpp"
@@ -540,12 +541,6 @@ private:
         std::uint32_t error { };
     };
 
-    struct DirectoryEntry {
-        std::string name;
-        std::uint8_t type { };
-        std::uint32_t catalog_id { };
-    };
-
     void dispatch_arm_fast_trap(Cpu& cpu);
     void dispatch_bsd(Cpu& cpu, std::uint32_t number);
     void dispatch_bsd_process_sockets(Cpu& cpu);
@@ -908,8 +903,7 @@ private:
     std::map<std::uint32_t, std::pair<std::uint32_t, bool>>
         virtual_block_descriptors_;
     std::map<std::uint32_t, std::uint64_t> file_offsets_;
-    std::map<std::filesystem::path, std::vector<DirectoryEntry>>
-        directory_entries_cache_;
+    DirectoryListings directory_entries_cache_;
     std::map<std::uint32_t, std::uint32_t> file_status_flags_;
     std::map<std::uint32_t, std::uint32_t> descriptor_flags_;
     std::map<std::uint32_t, DarwinFileGuard> descriptor_guards_;
