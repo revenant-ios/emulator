@@ -35,30 +35,6 @@
             },
             version = "4.5.1"
         },
-        ["glslang 1.4.335+0#13ccf158"] = {
-            repo = {
-                branch = "main",
-                commit = "bfe1e9c0c7e1012b26a36dee59e46947087bf058",
-                url = "https://github.com/revenant-ios/revenant.git"
-            },
-            version = "1.4.335+0"
-        },
-        ["libjpeg-turbo#f56260b5"] = {
-            repo = {
-                branch = "master",
-                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
-                url = "https://gitlab.com/tboox/xmake-repo.git"
-            },
-            version = "3.1.4+1"
-        },
-        ["libpng#f56260b5"] = {
-            repo = {
-                branch = "master",
-                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
-                url = "https://gitlab.com/tboox/xmake-repo.git"
-            },
-            version = "v1.6.59"
-        },
         ["libtool#f56260b5"] = {
             repo = {
                 branch = "master",
@@ -99,6 +75,14 @@
             },
             version = "6.7.0"
         },
+        ["revenant@glslang 1.4.335+0#13ccf158"] = {
+            repo = {
+                branch = "main",
+                commit = "4a6e9253985d8f64b1ddd7a124843c9529f2b01c",
+                url = "https://github.com/revenant-ios/revenant.git"
+            },
+            version = "1.4.335+0"
+        },
         ["revenant@openssl 4.0.2#f56260b5"] = {
             repo = {
                 branch = "main",
@@ -115,29 +99,13 @@
             },
             version = "2026.09.16"
         },
-        ["vulkan-headers 1.4.335+0#f56260b5"] = {
+        ["xmake-repo@libjpeg-turbo 3.1.4+1#f56260b5"] = {
             repo = {
                 branch = "master",
-                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
+                commit = "e41a71ca4cace08e9e1199ffeffc55ba7e098f62",
                 url = "https://gitlab.com/tboox/xmake-repo.git"
             },
-            version = "1.4.335+0"
-        },
-        ["vulkan-loader 1.4.335+0#f56260b5"] = {
-            repo = {
-                branch = "master",
-                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
-                url = "https://gitlab.com/tboox/xmake-repo.git"
-            },
-            version = "1.4.335+0"
-        },
-        ["vulkan-memory-allocator v3.4.0#f56260b5"] = {
-            repo = {
-                branch = "master",
-                commit = "287f3883bdd54c27ffafd44aba549dacd1dca795",
-                url = "https://gitlab.com/tboox/xmake-repo.git"
-            },
-            version = "v3.4.0"
+            version = "3.1.4+1"
         },
         ["xmake-repo@libplist 2.7.0#f56260b5"] = {
             repo = {
@@ -146,6 +114,38 @@
                 url = "https://gitlab.com/tboox/xmake-repo.git"
             },
             version = "2.7.0"
+        },
+        ["xmake-repo@libpng v1.6.59#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "e41a71ca4cace08e9e1199ffeffc55ba7e098f62",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "v1.6.59"
+        },
+        ["xmake-repo@vulkan-headers 1.4.335+0#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "e41a71ca4cace08e9e1199ffeffc55ba7e098f62",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "1.4.335+0"
+        },
+        ["xmake-repo@vulkan-loader 1.4.335+0#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "e41a71ca4cace08e9e1199ffeffc55ba7e098f62",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "1.4.335+0"
+        },
+        ["xmake-repo@vulkan-memory-allocator v3.4.0#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "e41a71ca4cace08e9e1199ffeffc55ba7e098f62",
+                url = "https://gitlab.com/tboox/xmake-repo.git"
+            },
+            version = "v3.4.0"
         },
         ["zlib#f56260b5"] = {
             repo = {
