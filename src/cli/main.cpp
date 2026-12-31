@@ -68,7 +68,7 @@ Arguments parse_arguments(int argc, char** argv, int first)
     Arguments result;
     for (int index = first; index < argc; ++index) {
         const std::string item = argv[index];
-        if (item == "--json") {
+        if (item == "--json" || item == "--follow") {
             result.flags.push_back(item);
         } else if (item.starts_with("--")) {
             bool known = false;
