@@ -554,6 +554,8 @@ std::optional<SessionRecord> find_session(const std::filesystem::path& folder, s
 
 LaunchResult launch_session(const LaunchOptions& options)
 {
+    if (!std::filesystem::is_regular_file(options.supervisor_program))
+        throw ClientError { "no session supervisor at " + options.supervisor_program.string() };
     if (!std::filesystem::is_regular_file(options.emulator_program))
         throw ClientError { "no emulator program at " + options.emulator_program.string() };
     if (!std::filesystem::is_directory(options.firmware_rootfs))
@@ -569,16 +571,23 @@ LaunchResult launch_session(const LaunchOptions& options)
     result.log_file = result.run_folder / "emulator.log";
 
     std::vector<std::string> arguments {
-        options.emulator_program.string(), "boot", "--rootfs", rootfs.string(),
-        "--device", options.device, "--host-cache", options.cache_folder.string(),
-        "--display", "headless", "--gles-backend", options.graphics,
-        "--network", options.network, "--time-scale", number_text(options.time_scale),
+        options.supervisor_program.string(),
         "--sessions-folder", options.sessions_folder.string(),
+        "--run-folder", result.run_folder.string(),
+        "--emulator", options.emulator_program.string(),
+        "--device", options.device, "--release", options.release,
+        "--time-scale", std::to_string(options.time_dilation),
+        "--network", options.network, "--graphics", options.graphics,
+        "--host-cache", options.cache_folder.string(),
     };
     if (!options.label.empty()) {
-        arguments.push_back("--session-label");
+        arguments.push_back("--label");
         arguments.push_back(options.label);
     }
+    arguments.insert(arguments.end(), { "--", "boot", "--rootfs", rootfs.string(),
+        "--device", options.device, "--host-cache", options.cache_folder.string(),
+        "--display", "headless", "--gles-backend", options.graphics,
+        "--network", options.network, "--time-dilation", std::to_string(options.time_dilation) });
     std::vector<char*> argv;
     for (auto& argument : arguments)
         argv.push_back(argument.data());
@@ -592,7 +601,7 @@ LaunchResult launch_session(const LaunchOptions& options)
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
     posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID);
-    const auto program = options.emulator_program.string();
+    const auto program = options.supervisor_program.string();
     const auto spawned = posix_spawn(&result.pid, program.c_str(), &actions, &attributes, argv.data(), *_NSGetEnviron());
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attributes);
@@ -730,8 +739,8 @@ Settings load_settings(const std::filesystem::path& file)
     const auto parsed = JsonValue::parse(text);
     if (!parsed || !parsed->is_object())
         throw ClientError { "settings file is not a JSON object: " + file.string() };
-    if (const auto* value = parsed->find("time_scale"); value && value->as_number())
-        settings.time_scale = *value->as_number();
+    if (const auto* value = parsed->find("time_dilation"); value && value->as_integer())
+        settings.time_dilation = static_cast<int>(*value->as_integer());
     if (const auto* value = parsed->find("network"); value && value->as_string())
         settings.network = *value->as_string();
     if (const auto* value = parsed->find("graphics"); value && value->as_string())
@@ -746,7 +755,7 @@ Settings load_settings(const std::filesystem::path& file)
 void save_settings(const std::filesystem::path& file, const Settings& settings)
 {
     auto object = JsonValue::object();
-    object["time_scale"] = settings.time_scale;
+    object["time_dilation"] = settings.time_dilation;
     object["network"] = settings.network;
     object["graphics"] = settings.graphics;
     object["cache_folder"] = settings.cache_folder.string();
@@ -797,7 +806,12 @@ std::filesystem::path executable_folder()
 
 std::filesystem::path bundled_emulator_program()
 {
-    return executable_folder() / "emulator";
+    return executable_folder() / "ilemu";
+}
+
+std::filesystem::path bundled_supervisor_program()
+{
+    return executable_folder() / "revenant-session";
 }
 
 }

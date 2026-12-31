@@ -59,14 +59,16 @@ private:
     const std::filesystem::path& folder, std::string_view selector);
 
 struct LaunchOptions {
+    std::filesystem::path supervisor_program;
     std::filesystem::path emulator_program;
+    std::string release;
     std::string device;
     std::filesystem::path firmware_rootfs;
     std::filesystem::path runs_folder;
     std::filesystem::path sessions_folder;
     std::filesystem::path cache_folder;
     std::string label;
-    double time_scale { 1.0 };
+    int time_dilation { 1 };
     std::string network { "host" };
     std::string graphics { "software" };
 };
@@ -104,7 +106,7 @@ struct Firmware {
 [[nodiscard]] std::vector<std::string> list_devices(const std::filesystem::path& emulator_program);
 
 struct Settings {
-    double time_scale { 1.0 };
+    int time_dilation { 1 };
     std::string network { "host" };
     std::string graphics { "software" };
     std::filesystem::path cache_folder;
@@ -117,5 +119,6 @@ void save_settings(const std::filesystem::path& file, const Settings& settings);
 [[nodiscard]] std::filesystem::path default_settings_file();
 [[nodiscard]] std::filesystem::path executable_folder();
 [[nodiscard]] std::filesystem::path bundled_emulator_program();
+[[nodiscard]] std::filesystem::path bundled_supervisor_program();
 
 }

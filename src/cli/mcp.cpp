@@ -141,16 +141,18 @@ JsonValue call_start_session(const JsonValue& arguments)
     const auto sessions_folder = emulator::protocol::default_sessions_folder();
     const auto settings = emulator::client::load_settings(emulator::client::default_settings_file());
     emulator::client::LaunchOptions options;
+    options.supervisor_program = emulator::client::bundled_supervisor_program();
     options.emulator_program = settings.emulator_program.value_or(emulator::client::bundled_emulator_program());
     options.device = *device->as_string();
     options.firmware_rootfs = emulator::client::firmware_rootfs(options.device, *release->as_string());
+    options.release = *release->as_string();
     options.runs_folder = sessions_folder.parent_path() / "runs.noindex";
     options.sessions_folder = sessions_folder;
     options.cache_folder = settings.cache_folder;
     options.label = arguments.find("label") && arguments.find("label")->as_string()
         ? *arguments.find("label")->as_string()
         : std::string { };
-    options.time_scale = settings.time_scale;
+    options.time_dilation = settings.time_dilation;
     options.network = settings.network;
     options.graphics = settings.graphics;
     const auto launched = emulator::client::launch_session(options);

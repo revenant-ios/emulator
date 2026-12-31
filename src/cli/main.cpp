@@ -59,7 +59,7 @@ struct Arguments {
 
 const std::vector<std::string> value_options {
     "--session", "--sessions-folder", "--timeout", "--count", "--hold-ms", "--duration-ms", "--steps",
-    "--label", "--device", "--firmware", "--rootfs", "--time-scale", "--network", "--graphics",
+    "--label", "--device", "--firmware", "--rootfs", "--time-dilation", "--network", "--graphics",
     "--cache-folder", "--application-folder", "--emulator", "--firmware-folder", "--for", "--timeout-ms",
 };
 
@@ -197,6 +197,7 @@ int command_start(const Arguments& arguments)
 {
     const auto firmware = arguments.option("--firmware").value_or("");
     std::filesystem::path rootfs;
+    std::string release;
     std::string device = arguments.option("--device").value_or("");
     if (const auto explicit_rootfs = arguments.option("--rootfs")) {
         rootfs = *explicit_rootfs;
@@ -205,7 +206,8 @@ int command_start(const Arguments& arguments)
         if (separator == std::string::npos)
             throw UsageError { "--firmware takes DEVICE/RELEASE" };
         device = firmware.substr(0, separator);
-        rootfs = emulator::client::firmware_rootfs(device, firmware.substr(separator + 1U),
+        release = firmware.substr(separator + 1U);
+        rootfs = emulator::client::firmware_rootfs(device, release,
             arguments.option("--firmware-folder")
                 ? std::optional<std::filesystem::path> { *arguments.option("--firmware-folder") }
                 : std::nullopt);
@@ -217,16 +219,18 @@ int command_start(const Arguments& arguments)
     const auto sessions_folder = sessions_folder_of(arguments);
     auto settings = emulator::client::load_settings(emulator::client::default_settings_file());
     emulator::client::LaunchOptions options;
+    options.supervisor_program = emulator::client::bundled_supervisor_program();
     options.emulator_program = settings.emulator_program.value_or(emulator::client::bundled_emulator_program());
     options.device = device;
     options.firmware_rootfs = rootfs;
+    options.release = release;
     options.runs_folder = sessions_folder.parent_path() / "runs.noindex";
     options.sessions_folder = sessions_folder;
     options.cache_folder = arguments.option("--cache-folder")
         ? std::filesystem::path { *arguments.option("--cache-folder") }
         : settings.cache_folder;
     options.label = arguments.option("--label").value_or("");
-    options.time_scale = arguments.option("--time-scale") ? std::stod(*arguments.option("--time-scale")) : settings.time_scale;
+    options.time_dilation = arguments.option("--time-dilation") ? std::stoi(*arguments.option("--time-dilation")) : settings.time_dilation;
     options.network = arguments.option("--network").value_or(settings.network);
     options.graphics = arguments.option("--graphics").value_or(settings.graphics);
     const auto timeout = timeout_of(arguments, 120);
@@ -330,7 +334,7 @@ void usage()
         "usage: revenant-emulator COMMAND [options]\n"
         "  list [--json]\n"
         "  start (--firmware DEVICE/RELEASE | --rootfs PATH) [--device ID] [--label TEXT]\n"
-        "        [--time-scale N] [--network host|isolated|loopback] [--graphics software|vulkan|auto]\n"
+        "        [--time-dilation 1..16] [--network host|isolated|loopback] [--graphics software|vulkan|auto]\n"
         "        [--cache-folder DIR] [--timeout SECONDS] [--json]\n"
         "  stop [--session SEL] [--timeout SECONDS]\n"
         "  screenshot [--session SEL] PATH\n"
