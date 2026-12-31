@@ -16,8 +16,11 @@ An `.app` folder or an `.ipa` (unpacked by the host, its `Payload` application t
    package (folders 0755, files 0644, Mach-O files 0755), and signs the executable ad hoc with `ldid -S` only when it has no
    code signature.
 3. The guest gives the folder to root, registers it with LaunchServices (`-[LSApplicationWorkspace registerApplication:]`),
-   removes the installation cache `/private/var/mobile/Library/Caches/com.apple.mobile.installation.plist`, restarts installd
-   so that it rebuilds its maps, and posts `com.apple.mobile.application_installed`.
+   removes installd's installation cache `/private/var/mobile/Library/Caches/com.apple.mobile.installation.plist`, and
+   restarts installd with SIGKILL. installd rebuilds its maps when it starts, scanning `/Applications`, so the guest then asks
+   `MobileInstallationLookup` for the System applications and checks that the new identifier is among them. Only then does it
+   post `com.apple.mobile.application_installed`, which SpringBoard handles by adding the icon to its icon state (the next
+   free place on the last page). A notification posted before installd's rebuild leaves SpringBoard with the old list.
 
 A `.deb`:
 
@@ -35,12 +38,28 @@ in the shared folders (`Library`, `Documents` of the application's identifier wh
 container, and installd keeps no record of it except what it rebuilds from `/Applications`. A `.deb` writes the paths its
 data names.
 
+## Listing and launching
+
+- `revenant-emulator apps` prints the applications installd lists, System and User, from the same lookup SpringBoard uses
+  for its icons: identifier, type, path and name. An application in the list has an icon.
+- `revenant-emulator launch BUNDLE-ID` starts an application through `revenant-sblaunch`. Launching needs the device unlocked.
+
+## Session defaults set by the host
+
+A session's copy of the root is prepared when it starts, as the toolchain's emulator module prepares an image:
+
+- Setup.app is skipped. The host reads the firmware's `SetupVersion` from the Setup binary (the code of Setup stores it with
+  `setObject:forKey:`) and writes the setup records. A firmware without one stored value leaves Setup.app to run, as on a
+  device. `--setup-version N` overrides the reading.
+- Auto-Lock is set to Never (`autoLockTime` -1 in `com.apple.springboard`), so a session under automation does not lock itself.
+- `--boot-args` is passed only when given. An ad-hoc signed application runs in the emulator without
+  `cs_enforcement_disable=1`: the kernel accepts it, and the install path needs no boot argument either. installd refuses
+  an ad-hoc application when it installs one itself, which is why the host copies the application and the guest does the rest.
+
 ## Limits
 
 - A host-backed root cannot take root ownership: the guest's `lchown` is best effort, and the owner the host shows is the
   user who runs the emulator.
-- SpringBoard does not show the new icon on the home screen without a restart; the application still launches by identifier.
-- `launch` needs the device unlocked, and a session that starts without `--setup-version` runs Setup.app first, which keeps
-  the device locked for launches.
-- The ad-hoc signature is not an Apple signature; SpringBoard and the kernel accept it only with
-  `--boot-args cs_enforcement_disable=1`, the boot a jailbreak leaves.
+- An application that installd does not list after the rebuild is reported as an error by the guest; the notification is
+  then not posted.
+- An application without an icon file in its bundle still gets SpringBoard's blank icon.
