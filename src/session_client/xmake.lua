@@ -4,5 +4,5 @@
 
 target("emulator_session_client")
     set_kind("static")
-    add_files("client.cpp")
+    add_files("client.cpp", "c_api.cpp")
     add_deps("emulator_session_protocol", {public = true})

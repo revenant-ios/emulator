@@ -1,0 +1,230 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Call the session client library from other languages with JSON in and JSON out.
+
+#include "session_client/c_api.h"
+
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+
+#include "session_client/client.hpp"
+#include "session_protocol/session_registry.hpp"
+
+namespace {
+
+using emulator::client::Connection;
+using emulator::protocol::JsonValue;
+
+std::mutex connections_mutex;
+std::map<std::int64_t, std::shared_ptr<Connection>> connections;
+std::int64_t next_connection = 1;
+
+std::chrono::milliseconds milliseconds_argument(const JsonValue& arguments, const char* name, std::int64_t fallback)
+{
+    const auto* value = arguments.find(name);
+    if (!value || !value->as_integer())
+        return std::chrono::milliseconds { fallback };
+    return std::chrono::milliseconds { *value->as_integer() };
+}
+
+std::string text_argument(const JsonValue& arguments, const char* name, std::string fallback = { })
+{
+    const auto* value = arguments.find(name);
+    return value && value->as_string() ? *value->as_string() : fallback;
+}
+
+std::int64_t integer_argument(const JsonValue& arguments, const char* name)
+{
+    const auto* value = arguments.find(name);
+    if (!value || !value->as_integer())
+        throw std::invalid_argument { std::string { "missing integer argument " } + name };
+    return *value->as_integer();
+}
+
+std::shared_ptr<Connection> connection_argument(const JsonValue& arguments)
+{
+    const auto id = integer_argument(arguments, "connection");
+    std::lock_guard lock { connections_mutex };
+    const auto found = connections.find(id);
+    if (found == connections.end())
+        throw std::invalid_argument { "no such connection" };
+    return found->second;
+}
+
+JsonValue firmware_json(const emulator::client::Firmware& firmware)
+{
+    auto entry = JsonValue::object();
+    entry["device"] = firmware.device;
+    entry["release"] = firmware.release;
+    entry["build"] = firmware.build;
+    entry["state"] = firmware.state == emulator::client::FirmwareState::Installed ? "installed" : "other";
+    entry["rootfs"] = firmware.rootfs.string();
+    entry["owned_by_application"] = firmware.owned_by_application;
+    return entry;
+}
+
+JsonValue dispatch(const std::string& function, const JsonValue& arguments)
+{
+    if (function == "sessions") {
+        auto array = JsonValue::array();
+        for (const auto& session : emulator::protocol::list_sessions(emulator::protocol::default_sessions_folder()))
+            array.push_back(emulator::protocol::session_record_to_json(session));
+        return array;
+    }
+    if (function == "firmware") {
+        auto array = JsonValue::array();
+        const auto folder = text_argument(arguments, "application_folder");
+        for (const auto& firmware : emulator::client::installed_firmware(
+                 folder.empty() ? std::nullopt : std::optional<std::filesystem::path> { folder })) {
+            array.push_back(firmware_json(firmware));
+        }
+        return array;
+    }
+    if (function == "devices") {
+        auto array = JsonValue::array();
+        for (const auto& device : emulator::client::list_devices(emulator::client::bundled_emulator_program()))
+            array.push_back(device);
+        return array;
+    }
+    if (function == "defaults") {
+        auto object = JsonValue::object();
+        const auto sessions = emulator::protocol::default_sessions_folder();
+        object["sessions_folder"] = sessions.string();
+        object["runs_folder"] = (sessions.parent_path() / "runs.noindex").string();
+        object["settings_file"] = emulator::client::default_settings_file().string();
+        object["application_firmware_folder"] = emulator::client::application_firmware_folder().string();
+        object["supervisor"] = emulator::client::bundled_supervisor_program().string();
+        object["emulator"] = emulator::client::bundled_emulator_program().string();
+        object["cli"] = (emulator::client::executable_folder() / "revenant-emulator").string();
+        return object;
+    }
+    if (function == "settings.load") {
+        const auto settings = emulator::client::load_settings(emulator::client::default_settings_file());
+        auto object = JsonValue::object();
+        object["time_dilation"] = settings.time_dilation;
+        object["network"] = settings.network;
+        object["graphics"] = settings.graphics;
+        object["cache_folder"] = settings.cache_folder.string();
+        object["firmware_folder"] = text_argument(arguments, "firmware_folder");
+        return object;
+    }
+    if (function == "settings.save") {
+        emulator::client::Settings settings;
+        settings.time_dilation = static_cast<int>(integer_argument(arguments, "time_dilation"));
+        settings.network = text_argument(arguments, "network", "host");
+        settings.graphics = text_argument(arguments, "graphics", "software");
+        settings.cache_folder = text_argument(arguments, "cache_folder");
+        emulator::client::save_settings(emulator::client::default_settings_file(), settings);
+        return JsonValue::object();
+    }
+    if (function == "folder_bytes") {
+        auto object = JsonValue::object();
+        object["bytes"] = static_cast<std::int64_t>(emulator::client::folder_bytes(text_argument(arguments, "path")));
+        return object;
+    }
+    if (function == "launch") {
+        const auto settings = emulator::client::load_settings(emulator::client::default_settings_file());
+        const auto sessions = emulator::protocol::default_sessions_folder();
+        emulator::client::LaunchOptions options;
+        options.supervisor_program = text_argument(arguments, "supervisor", emulator::client::bundled_supervisor_program().string());
+        options.emulator_program = text_argument(arguments, "emulator", emulator::client::bundled_emulator_program().string());
+        options.device = text_argument(arguments, "device");
+        options.release = text_argument(arguments, "release");
+        options.firmware_rootfs = text_argument(arguments, "rootfs");
+        options.runs_folder = sessions.parent_path() / "runs.noindex";
+        options.sessions_folder = sessions;
+        options.cache_folder = text_argument(arguments, "cache_folder", settings.cache_folder.string());
+        options.label = text_argument(arguments, "label");
+        options.time_dilation = arguments.find("time_dilation") && arguments.find("time_dilation")->as_integer()
+            ? static_cast<int>(*arguments.find("time_dilation")->as_integer())
+            : settings.time_dilation;
+        options.network = text_argument(arguments, "network", settings.network);
+        options.graphics = text_argument(arguments, "graphics", settings.graphics);
+        if (options.device.empty() || options.firmware_rootfs.empty())
+            throw std::invalid_argument { "launch needs device and rootfs" };
+        const auto launched = emulator::client::launch_session(options);
+        const auto record = emulator::client::wait_for_announcement(sessions, launched.pid,
+            milliseconds_argument(arguments, "timeout_ms", 120000));
+        auto object = emulator::protocol::session_record_to_json(record);
+        object["run_folder"] = launched.run_folder.string();
+        return object;
+    }
+    if (function == "stop") {
+        const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+            text_argument(arguments, "session"));
+        if (!record)
+            throw std::invalid_argument { "no session matches" };
+        emulator::client::stop_session(*record, milliseconds_argument(arguments, "timeout_ms", 60000));
+        auto object = JsonValue::object();
+        object["stopped"] = record->id;
+        return object;
+    }
+    if (function == "connect") {
+        const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+            text_argument(arguments, "session"));
+        if (!record)
+            throw std::invalid_argument { "no session matches" };
+        std::shared_ptr<Connection> connection = Connection::open(record->socket,
+            milliseconds_argument(arguments, "timeout_ms", 10000));
+        std::lock_guard lock { connections_mutex };
+        const auto id = next_connection++;
+        connections[id] = connection;
+        auto object = JsonValue::object();
+        object["connection"] = id;
+        object["hello"] = connection->hello();
+        return object;
+    }
+    if (function == "close") {
+        std::lock_guard lock { connections_mutex };
+        connections.erase(integer_argument(arguments, "connection"));
+        return JsonValue::object();
+    }
+    if (function == "request") {
+        return connection_argument(arguments)->request(text_argument(arguments, "command"),
+            milliseconds_argument(arguments, "timeout_ms", 30000));
+    }
+    if (function == "execute") {
+        const auto* operation_arguments = arguments.find("arguments");
+        return emulator::client::execute(*connection_argument(arguments), text_argument(arguments, "operation"),
+            operation_arguments ? *operation_arguments : JsonValue::object(),
+            milliseconds_argument(arguments, "timeout_ms", 30000));
+    }
+    if (function == "next_event") {
+        const auto event = connection_argument(arguments)->next_event(milliseconds_argument(arguments, "timeout_ms", 200));
+        return event ? *event : JsonValue { };
+    }
+    throw std::invalid_argument { "unknown function " + function };
+}
+
+}
+
+char* rc_call(const char* function, const char* arguments_json)
+{
+    JsonValue result;
+    try {
+        const auto arguments = JsonValue::parse(arguments_json ? arguments_json : "{}");
+        if (!arguments || !arguments->is_object())
+            throw std::invalid_argument { "arguments must be a JSON object" };
+        result = dispatch(function ? function : "", *arguments);
+    } catch (const std::exception& error) {
+        result = JsonValue::object();
+        result["error"] = std::string { error.what() };
+    }
+    const auto text = result.dump();
+    char* output = static_cast<char*>(std::malloc(text.size() + 1U));
+    std::memcpy(output, text.c_str(), text.size() + 1U);
+    return output;
+}
+
+void rc_free(char* text)
+{
+    std::free(text);
+}
