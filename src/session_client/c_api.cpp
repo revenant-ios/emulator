@@ -179,6 +179,34 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
         object["stopped"] = record->id;
         return object;
     }
+    if (function == "inspect_package") {
+        const auto info = emulator::client::inspect_package(text_argument(arguments, "path"));
+        auto object = JsonValue::object();
+        object["kind"] = info.kind == emulator::client::PackageKind::Ipa ? "ipa"
+            : info.kind == emulator::client::PackageKind::Deb ? "deb"
+            : info.kind == emulator::client::PackageKind::Application ? "app" : "unknown";
+        object["bundle_identifier"] = info.bundle_identifier;
+        object["display_name"] = info.display_name;
+        object["version"] = info.version;
+        if (info.encrypted)
+            object["encrypted"] = *info.encrypted;
+        return object;
+    }
+    if (function == "install") {
+        const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+            text_argument(arguments, "session"));
+        if (!record)
+            throw std::invalid_argument { "no session matches" };
+        const auto result = emulator::client::install_package(*record, text_argument(arguments, "package"),
+            milliseconds_argument(arguments, "timeout_ms", 600000));
+        if (!result.answer.ok)
+            throw std::runtime_error { result.answer.error };
+        auto object = JsonValue::object();
+        object["installed"] = true;
+        object["bundle_identifier"] = result.package.bundle_identifier;
+        object["path"] = result.installed_path;
+        return object;
+    }
     if (function == "connect") {
         const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
             text_argument(arguments, "session"));
