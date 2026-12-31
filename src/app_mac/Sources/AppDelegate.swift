@@ -4,7 +4,7 @@
 
 import AppKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var defaults: Defaults?
     private var sessionList: SessionListController?
     private var settings: SettingsController?
@@ -78,6 +78,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sessionList?.newSession(sender)
     }
 
+    @objc func openSession(_ sender: Any?) {
+        sessionList?.openSelectedSession(sender)
+    }
+
+    @objc func showSessionDetails(_ sender: Any?) {
+        sessionList?.showSelectedDetails(sender)
+    }
+
+    @objc func stopSession(_ sender: Any?) {
+        sessionList?.stopSelectedSession(sender)
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(openSession(_:)), #selector(showSessionDetails(_:)), #selector(stopSession(_:)):
+            return sessionList?.selectedSession != nil
+        default:
+            return true
+        }
+    }
+
     @objc func showSettings(_ sender: Any?) {
         guard let defaults else { return }
         if settings == nil {
@@ -97,6 +118,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let file = NSMenu(title: "File")
         file.addItem(withTitle: "New Session...", action: #selector(newSession(_:)), keyEquivalent: "n").target = self
+        file.addItem(withTitle: "Open Session", action: #selector(openSession(_:)), keyEquivalent: "o").target = self
+        file.addItem(withTitle: "Session Details", action: #selector(showSessionDetails(_:)), keyEquivalent: "i").target = self
+        file.addItem(withTitle: "Stop Session…", action: #selector(stopSession(_:)), keyEquivalent: "").target = self
         file.addItem(NSMenuItem.separator())
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         menu.addItem(submenu: file, title: "File")
