@@ -23,5 +23,6 @@ The emulator is one of the members of [revenant](https://github.com/revenant-ios
 | [Fatal-fault report](reference/fault-report.md) | the fields of the fatal line and the fault words, and how their addresses are named |
 | [Guest tests](reference/guest-tests.md) | the guest programs that check what only a running guest shows |
 | [Graphics](reference/graphics.md) | the shader limits, the Vulkan driver path and the Core Image path |
+| [Install](reference/install.md) | installing an application or a `.deb` into a running session, what is refused, and where its data lives |
 | [Third-party](reference/third-party.md) | what is bundled or linked, and under which license |
 | [Notice](reference/notice.md) | the notices to ship with a binary |
