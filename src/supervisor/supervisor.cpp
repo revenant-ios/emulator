@@ -474,7 +474,8 @@ private:
             return;
         }
         broadcast_record(line, std::nullopt);
-        child_partial_lines_.push_back(line);
+        if (!pending_.empty() && line.starts_with(control_prefix) && !line.starts_with("[control] ready"))
+            child_partial_lines_.push_back(line);
     }
 
     void read_child()
