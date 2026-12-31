@@ -552,6 +552,10 @@ std::optional<SessionRecord> find_session(const std::filesystem::path& folder, s
     return matches.front();
 }
 
+std::vector<std::string> boot_arguments(EmulatorDialect dialect, const std::filesystem::path& rootfs,
+    const std::string& device, const std::filesystem::path& cache_folder, const std::string& graphics,
+    const std::string& network, int time_dilation);
+
 LaunchResult launch_session(const LaunchOptions& options)
 {
     if (!std::filesystem::is_regular_file(options.supervisor_program))
@@ -584,10 +588,11 @@ LaunchResult launch_session(const LaunchOptions& options)
         arguments.push_back("--label");
         arguments.push_back(options.label);
     }
-    arguments.insert(arguments.end(), { "--", "boot", "--rootfs", rootfs.string(),
-        "--device", options.device, "--host-cache", options.cache_folder.string(),
-        "--display", "headless", "--gles-backend", options.graphics,
-        "--network", options.network, "--time-dilation", std::to_string(options.time_dilation) });
+    arguments.push_back("--");
+    arguments.push_back("boot");
+    const auto boot = boot_arguments(options.dialect, rootfs, options.device, options.cache_folder,
+        options.graphics, options.network, options.time_dilation);
+    arguments.insert(arguments.end(), boot.begin(), boot.end());
     std::vector<char*> argv;
     for (auto& argument : arguments)
         argv.push_back(argument.data());
@@ -608,6 +613,38 @@ LaunchResult launch_session(const LaunchOptions& options)
     if (spawned != 0)
         throw ClientError { "cannot start " + program + ": " + std::strerror(spawned) };
     return result;
+}
+
+EmulatorDialect dialect_from_name(std::string_view name)
+{
+    if (name == "revenant")
+        return EmulatorDialect::Revenant;
+    if (name == "ilemu")
+        return EmulatorDialect::ILEmu;
+    throw ClientError { "emulator dialect must be revenant or ilemu" };
+}
+
+std::string_view dialect_name(EmulatorDialect dialect)
+{
+    return dialect == EmulatorDialect::ILEmu ? "ilemu" : "revenant";
+}
+
+std::vector<std::string> boot_arguments(EmulatorDialect dialect, const std::filesystem::path& rootfs,
+    const std::string& device, const std::filesystem::path& cache_folder, const std::string& graphics,
+    const std::string& network, int time_dilation)
+{
+    std::vector<std::string> arguments {
+        "boot", "--rootfs", rootfs.string(),
+        "--device", device, "--host-cache", cache_folder.string(),
+        "--display", "headless", "--gles-backend", graphics,
+        "--network", network,
+    };
+    if (dialect == EmulatorDialect::ILEmu) {
+        arguments.insert(arguments.end(), { "--time-dilation", std::to_string(time_dilation) });
+    } else {
+        arguments.insert(arguments.end(), { "--time-scale", std::to_string(time_dilation) });
+    }
+    return arguments;
 }
 
 SessionRecord wait_for_announcement(const std::filesystem::path& sessions_folder, pid_t pid,
@@ -732,13 +769,15 @@ std::vector<std::string> list_devices(const std::filesystem::path& emulator_prog
 Settings load_settings(const std::filesystem::path& file)
 {
     Settings settings;
-    settings.cache_folder = home_folder() / ".revenant" / "emulator" / "cache";
+    settings.cache_folder = protocol::default_cache_folder();
     const auto text = read_file_text(file);
     if (text.empty())
         return settings;
     const auto parsed = JsonValue::parse(text);
     if (!parsed || !parsed->is_object())
         throw ClientError { "settings file is not a JSON object: " + file.string() };
+    if (const auto* value = parsed->find("emulator_dialect"); value && value->as_string())
+        settings.dialect = dialect_from_name(*value->as_string());
     if (const auto* value = parsed->find("time_dilation"); value && value->as_integer())
         settings.time_dilation = static_cast<int>(*value->as_integer());
     if (const auto* value = parsed->find("network"); value && value->as_string())
@@ -755,6 +794,7 @@ Settings load_settings(const std::filesystem::path& file)
 void save_settings(const std::filesystem::path& file, const Settings& settings)
 {
     auto object = JsonValue::object();
+    object["emulator_dialect"] = std::string { dialect_name(settings.dialect) };
     object["time_dilation"] = settings.time_dilation;
     object["network"] = settings.network;
     object["graphics"] = settings.graphics;
@@ -790,7 +830,7 @@ std::uintmax_t folder_bytes(const std::filesystem::path& folder)
 
 std::filesystem::path default_settings_file()
 {
-    return home_folder() / ".revenant" / "emulator" / "settings.json";
+    return protocol::default_settings_file();
 }
 
 std::filesystem::path executable_folder()

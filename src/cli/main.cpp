@@ -60,7 +60,7 @@ struct Arguments {
 const std::vector<std::string> value_options {
     "--session", "--sessions-folder", "--timeout", "--count", "--hold-ms", "--duration-ms", "--steps",
     "--label", "--device", "--firmware", "--rootfs", "--time-dilation", "--network", "--graphics",
-    "--cache-folder", "--application-folder", "--emulator", "--firmware-folder", "--for", "--timeout-ms",
+    "--cache-folder", "--application-folder", "--emulator", "--dialect", "--firmware-folder", "--for", "--timeout-ms",
 };
 
 Arguments parse_arguments(int argc, char** argv, int first)
@@ -220,11 +220,16 @@ int command_start(const Arguments& arguments)
     auto settings = emulator::client::load_settings(emulator::client::default_settings_file());
     emulator::client::LaunchOptions options;
     options.supervisor_program = emulator::client::bundled_supervisor_program();
-    options.emulator_program = settings.emulator_program.value_or(emulator::client::bundled_emulator_program());
+    options.emulator_program = arguments.option("--emulator")
+        ? std::filesystem::path { *arguments.option("--emulator") }
+        : settings.emulator_program.value_or(emulator::client::bundled_emulator_program());
+    options.dialect = arguments.option("--dialect")
+        ? emulator::client::dialect_from_name(*arguments.option("--dialect"))
+        : settings.dialect;
     options.device = device;
     options.firmware_rootfs = rootfs;
     options.release = release;
-    options.runs_folder = sessions_folder.parent_path() / "runs.noindex";
+    options.runs_folder = emulator::protocol::default_runs_folder();
     options.sessions_folder = sessions_folder;
     options.cache_folder = arguments.option("--cache-folder")
         ? std::filesystem::path { *arguments.option("--cache-folder") }

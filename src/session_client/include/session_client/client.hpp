@@ -58,7 +58,13 @@ private:
 [[nodiscard]] std::optional<SessionRecord> find_session(
     const std::filesystem::path& folder, std::string_view selector);
 
+enum class EmulatorDialect { Revenant, ILEmu };
+
+[[nodiscard]] EmulatorDialect dialect_from_name(std::string_view name);
+[[nodiscard]] std::string_view dialect_name(EmulatorDialect dialect);
+
 struct LaunchOptions {
+    EmulatorDialect dialect { EmulatorDialect::Revenant };
     std::filesystem::path supervisor_program;
     std::filesystem::path emulator_program;
     std::string release;
@@ -106,6 +112,7 @@ struct Firmware {
 [[nodiscard]] std::vector<std::string> list_devices(const std::filesystem::path& emulator_program);
 
 struct Settings {
+    EmulatorDialect dialect { EmulatorDialect::Revenant };
     int time_dilation { 1 };
     std::string network { "host" };
     std::string graphics { "software" };
