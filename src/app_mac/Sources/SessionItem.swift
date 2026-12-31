@@ -41,11 +41,10 @@ final class SessionCollectionView: NSCollectionView {
 
 final class SessionItem: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("SessionItem")
-    static let captionHeight: CGFloat = 28
+    static let captionHeight: CGFloat = 26
     private let screen = ScreenView()
     private let caption = NSTextField(labelWithString: "")
-    private var session: SessionInfo?
-    private var image: NSImage?
+    private var aspect: CGFloat = 1.5
     var onOpen: (() -> Void)?
 
     override func loadView() {
@@ -61,23 +60,24 @@ final class SessionItem: NSCollectionViewItem {
     override func viewDidLayout() {
         super.viewDidLayout()
         let width = view.bounds.width
-        let height = view.bounds.height - Self.captionHeight
-        screen.frame = NSRect(x: 0, y: Self.captionHeight, width: width, height: height)
-        caption.frame = NSRect(x: 2, y: 4, width: width - 4, height: 18)
+        let screenHeight = (width * aspect).rounded()
+        screen.frame = NSRect(x: 0, y: view.bounds.height - screenHeight, width: width, height: screenHeight)
+        caption.frame = NSRect(x: -2, y: view.bounds.height - screenHeight - 22, width: width + 2, height: 18)
     }
 
     func configure(session: SessionInfo, image: NSImage?) {
-        self.session = session
-        self.image = image
+        aspect = Self.aspect(for: session, image: image)
         screen.image = image
         caption.stringValue = Self.captionText(session)
         view.setAccessibilityLabel(Self.captionText(session))
         view.toolTip = "Session \(session.id)"
+        view.needsLayout = true
     }
 
-    func setImage(_ image: NSImage?) {
-        self.image = image
+    func setImage(_ image: NSImage?, session: SessionInfo) {
+        aspect = Self.aspect(for: session, image: image)
         screen.image = image
+        view.needsLayout = true
     }
 
     static func captionText(_ session: SessionInfo) -> String {
@@ -87,8 +87,11 @@ final class SessionItem: NSCollectionViewItem {
         return "\(DeviceNames.name(for: session.device)), iOS \(session.release)"
     }
 
-    static func aspect(for session: SessionInfo) -> CGFloat {
-        DeviceNames.isTablet(session.device) ? 4.0 / 3.0 : 3.0 / 2.0
+    static func aspect(for session: SessionInfo, image: NSImage?) -> CGFloat {
+        if let size = image?.size, size.width > 0, size.height > 0 {
+            return size.height / size.width
+        }
+        return DeviceNames.isTablet(session.device) ? 4.0 / 3.0 : 3.0 / 2.0
     }
 
     override var isSelected: Bool {

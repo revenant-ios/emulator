@@ -22,7 +22,8 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
     private var timer: Timer?
 
     private let spacing: CGFloat = 16
-    private let minimumItemWidth: CGFloat = 230
+    private let targetItemWidth: CGFloat = 200
+    private let maximumItemWidth: CGFloat = 320
 
     init(defaults: Defaults) {
         self.defaults = defaults
@@ -82,8 +83,9 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
             self.thumbnails[id] = image
             if let index = self.sessions.firstIndex(where: { $0.id == id }),
                let item = self.collection.item(at: IndexPath(item: index, section: 0)) as? SessionItem {
-                item.setImage(image)
+                item.setImage(image, session: self.sessions[index])
             }
+            self.collection.collectionViewLayout?.invalidateLayout()
         }
 
         toolbarSource.target = self
@@ -167,11 +169,12 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
     func collectionView(_ collectionView: NSCollectionView, layout collectionViewLayout: NSCollectionViewLayout,
                         sizeForItemAt indexPath: IndexPath) -> NSSize {
         let usable = max(collectionView.bounds.width - 2 * spacing, 1)
-        let columns = max(1, Int((usable + spacing) / (minimumItemWidth + spacing)))
-        let width = floor((usable - CGFloat(columns - 1) * spacing) / CGFloat(columns))
-        let session = sessions.indices.contains(indexPath.item) ? sessions[indexPath.item] : nil
-        let aspect = session.map { SessionItem.aspect(for: $0) } ?? 1.5
-        return NSSize(width: width, height: (width * aspect).rounded() + SessionItem.captionHeight)
+        let columns = max(1, min(sessions.count, Int((usable + spacing) / (targetItemWidth + spacing))))
+        let width = min(floor((usable - CGFloat(columns - 1) * spacing) / CGFloat(columns)), maximumItemWidth)
+        let rowStart = (indexPath.item / columns) * columns
+        let rowSessions = sessions[rowStart..<min(rowStart + columns, sessions.count)]
+        let tallestScreen = rowSessions.map { (width * SessionItem.aspect(for: $0, image: thumbnails[$0.id])).rounded() }.max() ?? (width * 1.5).rounded()
+        return NSSize(width: width, height: tallestScreen + SessionItem.captionHeight)
     }
 
     @objc func newSession(_ sender: Any?) {
