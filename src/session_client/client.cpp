@@ -81,6 +81,10 @@ namespace {
             if (setup_version)
                 capture_output(plutil, { "-replace", "SetupVersion", "-integer", std::to_string(*setup_version), file.string() });
         }
+        const auto springboard = preferences / "com.apple.springboard.plist";
+        if (!std::filesystem::is_regular_file(springboard))
+            capture_output(plutil, { "-create", "binary1", springboard.string() });
+        capture_output(plutil, { "-replace", "autoLockTime", "-integer", "-1", springboard.string() });
         const auto ark = rootfs / "private/var/root/Library/Lockdown/data_ark.plist";
         std::filesystem::create_directories(ark.parent_path());
         if (!std::filesystem::is_regular_file(ark))
@@ -623,8 +627,8 @@ LaunchResult launch_session(const LaunchOptions& options)
     const auto rootfs = result.run_folder / "rootfs";
     if (::clonefile(options.firmware_rootfs.c_str(), rootfs.c_str(), 0) != 0)
         throw ClientError { "cannot clone " + options.firmware_rootfs.string() + " to " + rootfs.string() + ": " + errno_text() };
-    if (options.setup_version)
-        mark_setup_done(rootfs, options.setup_version);
+    if (const auto version = options.setup_version ? options.setup_version : setup_version_of(rootfs))
+        mark_setup_done(rootfs, version);
     const auto installer = options.installer_program.empty() ? bundled_installer_program() : options.installer_program;
     if (std::filesystem::is_regular_file(installer))
         place_guest_installer(rootfs, installer);

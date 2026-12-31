@@ -237,7 +237,8 @@ int command_start(const Arguments& arguments)
         ? std::filesystem::path { *arguments.option("--cache-folder") }
         : settings.cache_folder;
     options.label = arguments.option("--label").value_or("");
-    options.boot_arguments = arguments.option("--boot-args").value_or("");
+    if (const auto boot = arguments.option("--boot-args"))
+        options.boot_arguments = *boot;
     if (const auto version = arguments.option("--setup-version"))
         options.setup_version = std::stoi(*version);
     options.time_dilation = arguments.option("--time-dilation") ? std::stoi(*arguments.option("--time-dilation")) : settings.time_dilation;
