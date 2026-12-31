@@ -24,9 +24,9 @@ final class ReleaseList: NSView {
     override var isFlipped: Bool { true }
     private(set) var contentHeight: CGFloat = 0
     private var sections: [(heading: NSTextField, rows: [ReleaseRow])] = []
-    private let headingHeight: CGFloat = 22
-    private let rowHeight: CGFloat = 34
-    private let sectionGap: CGFloat = 14
+    private let headingHeight: CGFloat = 18
+    private let rowHeight: CGFloat = 30
+    private let sectionGap: CGFloat = 12
 
     func setSections(_ groups: [(title: String, rows: [ReleaseRow])]) {
         subviews.forEach { $0.removeFromSuperview() }
@@ -49,7 +49,7 @@ final class ReleaseList: NSView {
         var y: CGFloat = 12
         for section in sections {
             section.heading.frame = NSRect(x: 16, y: y, width: bounds.width - 32, height: headingHeight)
-            y += headingHeight + 4
+            y += headingHeight + 2
             for row in section.rows {
                 row.frame = NSRect(x: 8, y: y, width: bounds.width - 16, height: rowHeight)
                 y += rowHeight
@@ -125,12 +125,18 @@ final class NewSessionController: NSWindowController {
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
 
-        let footer = NSStackView(views: [spinner, statusLabel, NSView(), addButton, cancelButton])
-        footer.orientation = .horizontal
-        footer.alignment = .centerY
-        footer.spacing = 8
-        footer.frame = NSRect(x: 0, y: 16, width: Self.width, height: 28)
+        let footer = NSView(frame: NSRect(x: 16, y: 16, width: Self.width - 32, height: 28))
         footer.autoresizingMask = [.width]
+        addButton.sizeToFit()
+        cancelButton.sizeToFit()
+        addButton.frame.origin = NSPoint(x: 0, y: 2)
+        addButton.autoresizingMask = [.maxXMargin]
+        cancelButton.frame.origin = NSPoint(x: footer.bounds.width - cancelButton.frame.width, y: 2)
+        cancelButton.autoresizingMask = [.minXMargin]
+        spinner.frame = NSRect(x: addButton.frame.maxX + 12, y: 6, width: 16, height: 16)
+        statusLabel.frame = NSRect(x: spinner.frame.maxX + 6, y: 5, width: cancelButton.frame.minX - spinner.frame.maxX - 18, height: 18)
+        statusLabel.autoresizingMask = [.width]
+        [addButton, spinner, statusLabel, cancelButton].forEach { footer.addSubview($0) }
 
         content.addSubview(scroll)
         content.addSubview(footer)
@@ -308,20 +314,17 @@ final class ReleaseRow: NSView {
     private var hovering = false
     private let title = NSTextField(labelWithString: "")
     private let mark = NSImageView()
-    private let state = NSTextField(labelWithString: "")
     private let size = NSTextField(labelWithString: "")
 
     init(row: FirmwareRow) {
         self.row = row
         super.init(frame: .zero)
         title.font = .systemFont(ofSize: 13)
-        state.font = .systemFont(ofSize: 12)
-        state.textColor = .secondaryLabelColor
         size.font = .systemFont(ofSize: 12)
         size.textColor = .secondaryLabelColor
         size.alignment = .right
         mark.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
-        [title, mark, state, size].forEach { addSubview($0) }
+        [title, mark, size].forEach { addSubview($0) }
         update(row: row)
     }
 
@@ -332,9 +335,9 @@ final class ReleaseRow: NSView {
     func update(row: FirmwareRow) {
         self.row = row
         let presentation = row.item.state.presentation
-        title.stringValue = "iOS \(row.item.release)" + (row.item.build.isEmpty ? "" : " (\(row.item.build))")
+        title.stringValue = "iOS \(row.item.release)"
         mark.image = NSImage(systemSymbolName: presentation.symbol, accessibilityDescription: presentation.text)
-        state.stringValue = presentation.text
+        mark.toolTip = presentation.text + (row.item.build.isEmpty ? "" : ", build \(row.item.build)")
         switch row.size {
         case .unknown, .calculating: size.stringValue = "Calculating…"
         case .bytes(let bytes): size.stringValue = Format.size(bytes)
@@ -353,10 +356,9 @@ final class ReleaseRow: NSView {
 
     override func layout() {
         super.layout()
-        title.frame = NSRect(x: 10, y: 8, width: 180, height: 18)
-        mark.frame = NSRect(x: 196, y: 10, width: 14, height: 14)
-        state.frame = NSRect(x: 216, y: 8, width: 140, height: 18)
-        size.frame = NSRect(x: bounds.width - 170, y: 8, width: 160, height: 18)
+        title.frame = NSRect(x: 10, y: 6, width: 130, height: 18)
+        mark.frame = NSRect(x: 150, y: 8, width: 14, height: 14)
+        size.frame = NSRect(x: bounds.width - 170, y: 6, width: 160, height: 18)
     }
 
     override func updateTrackingAreas() {

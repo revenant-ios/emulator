@@ -15,17 +15,21 @@ final class SettingsController: NSWindowController, NSToolbarDelegate {
         ("vulkan", "Vulkan", "Draws on the graphics card, when it is available."),
         ("auto", "Automatic", "Chooses the best option for this Mac."),
     ]
+    private static let paneKey = "settingsPane"
+    private static let paneChoices: [(id: String, title: String, symbol: String)] = [
+        ("general", "General", "gearshape"),
+        ("firmware", "Firmware", "shippingbox"),
+        ("agents", "Agents", "terminal"),
+    ]
 
     private let defaults: Defaults
     private let saveQueue = DispatchQueue(label: "revenant.settings.save")
     private var settings = AppSettings([:])
     private var loaded = false
-    private let dilationPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private var panes: [String: NSView] = [:]
+    private let speedPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let networkPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let graphicsPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let cacheField = NSTextField(labelWithString: "")
-    private let cacheSizeLabel = NSTextField(labelWithString: "")
-    private let cacheButton = NSButton(title: "Choose…", target: nil, action: nil)
     private let firmwareField = NSTextField(labelWithString: "")
     private let commandField = NSTextField(labelWithString: "")
     private let copyButton = NSButton(title: "Copy", target: nil, action: nil)
@@ -49,13 +53,23 @@ final class SettingsController: NSWindowController, NSToolbarDelegate {
         (path as NSString).abbreviatingWithTildeInPath
     }
 
-    private func buildInterface(in window: NSWindow) {
-        for index in 1...16 {
-            dilationPopup.addItem(withTitle: index == 1 ? "1x (real time)" : "\(index)x")
+    static func speedTitle(_ factor: Int) -> String {
+        switch factor {
+        case 1: return "Real time"
+        case 2: return "Half speed"
+        case 3: return "A third of real speed"
+        case 4: return "A quarter of real speed"
+        default: return "1/\(factor) of real speed"
         }
-        dilationPopup.target = self
-        dilationPopup.action = #selector(dilationChanged(_:))
-        dilationPopup.setAccessibilityLabel("Time dilation")
+    }
+
+    private func buildInterface(in window: NSWindow) {
+        for factor in 1...16 {
+            speedPopup.addItem(withTitle: Self.speedTitle(factor))
+        }
+        speedPopup.target = self
+        speedPopup.action = #selector(speedChanged(_:))
+        speedPopup.setAccessibilityLabel("Speed")
 
         for choice in Self.networkChoices {
             networkPopup.addItem(withTitle: choice.title)
@@ -70,15 +84,6 @@ final class SettingsController: NSWindowController, NSToolbarDelegate {
         graphicsPopup.target = self
         graphicsPopup.action = #selector(graphicsChanged(_:))
         graphicsPopup.setAccessibilityLabel("Graphics")
-
-        cacheField.lineBreakMode = .byTruncatingMiddle
-        cacheField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        cacheSizeLabel.textColor = .secondaryLabelColor
-        cacheButton.target = self
-        cacheButton.action = #selector(chooseCacheFolder(_:))
-        let cacheRow = NSStackView(views: [cacheField, cacheSizeLabel, cacheButton])
-        cacheRow.orientation = .horizontal
-        cacheRow.spacing = 8
 
         firmwareField.stringValue = Self.shortened(defaults.applicationFirmwareFolder)
         firmwareField.lineBreakMode = .byTruncatingMiddle
@@ -99,26 +104,24 @@ final class SettingsController: NSWindowController, NSToolbarDelegate {
 
         networkHelp.font = .systemFont(ofSize: 11)
         networkHelp.textColor = .secondaryLabelColor
+        networkHelp.preferredMaxLayoutWidth = 300
         graphicsHelp.font = .systemFont(ofSize: 11)
         graphicsHelp.textColor = .secondaryLabelColor
-        networkHelp.preferredMaxLayoutWidth = 300
         graphicsHelp.preferredMaxLayoutWidth = 300
 
-        let timeHelp = helpLabel("The device clock runs at 1/N of this Mac's clock. Higher values give apps more time to respond.")
-        let cacheHelp = helpLabel("Data the emulator reuses between sessions so that they start faster.")
+        let speedHelp = helpLabel("Slower speeds give apps more time to respond.")
         let firmwareHelp = helpLabel("Release folders you add are kept here.")
         let agentHelp = helpLabel("Run this once in a terminal to let Claude Code and other agents control sessions.")
 
-        let general = section("General", rows: [
-            row("Time dilation:", dilationPopup, help: timeHelp),
+        let general = block([
+            row("Speed:", speedPopup, help: speedHelp),
             row("Network:", networkPopup, help: networkHelp),
             row("Graphics:", graphicsPopup, help: graphicsHelp),
-            row("Cache folder:", cacheRow, help: cacheHelp),
         ])
-        let firmware = section("Firmware", rows: [
+        let firmware = block([
             row("Folder:", firmwareField, help: firmwareHelp),
         ])
-        let agents = section("Agents", rows: [
+        let agents = block([
             row("Command:", commandRow, help: agentHelp),
         ])
 
@@ -137,14 +140,6 @@ final class SettingsController: NSWindowController, NSToolbarDelegate {
         setControlsEnabled(false)
     }
 
-    private static let paneKey = "settingsPane"
-    private static let paneChoices: [(id: String, title: String, symbol: String)] = [
-        ("general", "General", "gearshape"),
-        ("firmware", "Firmware", "shippingbox"),
-        ("agents", "Agents", "terminal"),
-    ]
-    private var panes: [String: NSView] = [:]
-
     private func pane(_ block: NSView) -> NSView {
         let view = NSView()
         block.translatesAutoresizingMaskIntoConstraints = false
@@ -162,8 +157,7 @@ final class SettingsController: NSWindowController, NSToolbarDelegate {
         guard let view = panes[id], let window, let choice = Self.paneChoices.first(where: { $0.id == id }) else { return }
         window.contentView = view
         window.title = choice.title
-        let height = view.fittingSize.height
-        window.setContentSize(NSSize(width: 560, height: height))
+        window.setContentSize(NSSize(width: 560, height: view.fittingSize.height))
         window.toolbar?.selectedItemIdentifier = NSToolbarItem.Identifier(id)
         UserDefaults.standard.set(id, forKey: Self.paneKey)
     }
@@ -180,18 +174,12 @@ final class SettingsController: NSWindowController, NSToolbarDelegate {
         return label
     }
 
-    private func section(_ title: String, rows: [NSView]) -> NSStackView {
-        let heading = NSTextField(labelWithString: title)
-        heading.font = .systemFont(ofSize: 13, weight: .semibold)
+    private func block(_ rows: [NSView]) -> NSStackView {
         let body = NSStackView(views: rows)
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 12
-        let block = NSStackView(views: [heading, body])
-        block.orientation = .vertical
-        block.alignment = .leading
-        block.spacing = 8
-        return block
+        return body
     }
 
     private func row(_ title: String, _ control: NSView, help: NSView) -> NSStackView {
@@ -208,13 +196,6 @@ final class SettingsController: NSWindowController, NSToolbarDelegate {
         line.alignment = .firstBaseline
         line.spacing = 12
         return line
-    }
-
-    private func setControlsEnabled(_ enabled: Bool) {
-        dilationPopup.isEnabled = enabled
-        networkPopup.isEnabled = enabled
-        graphicsPopup.isEnabled = enabled
-        cacheButton.isEnabled = enabled
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -246,6 +227,12 @@ final class SettingsController: NSWindowController, NSToolbarDelegate {
         load()
     }
 
+    private func setControlsEnabled(_ enabled: Bool) {
+        speedPopup.isEnabled = enabled
+        networkPopup.isEnabled = enabled
+        graphicsPopup.isEnabled = enabled
+    }
+
     private func load() {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result { AppSettings(try Client.object("settings.load")) }
@@ -261,38 +248,15 @@ final class SettingsController: NSWindowController, NSToolbarDelegate {
             settings = loaded
             self.loaded = true
             setControlsEnabled(true)
-            dilationPopup.selectItem(at: min(max(settings.timeDilation, 1), 16) - 1)
+            speedPopup.selectItem(at: min(max(settings.timeDilation, 1), 16) - 1)
             let networkIndex = Self.networkChoices.firstIndex { $0.value == settings.network } ?? 0
             networkPopup.selectItem(at: networkIndex)
             networkHelp.stringValue = Self.networkChoices[networkIndex].help
             let graphicsIndex = Self.graphicsChoices.firstIndex { $0.value == settings.graphics } ?? 0
             graphicsPopup.selectItem(at: graphicsIndex)
             graphicsHelp.stringValue = Self.graphicsChoices[graphicsIndex].help
-            cacheField.stringValue = Self.shortened(settings.cacheFolder)
-            updateCacheSize()
         case .failure(let error):
             Problem.present(error, in: window)
-        }
-    }
-
-    private func updateCacheSize() {
-        let folder = settings.cacheFolder
-        guard !folder.isEmpty else {
-            cacheSizeLabel.stringValue = ""
-            return
-        }
-        cacheSizeLabel.stringValue = "Calculating…"
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let result = Result { try Client.object("folder_bytes", ["path": folder]).number("bytes") }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, folder == self.settings.cacheFolder else { return }
-                switch result {
-                case .success(let bytes):
-                    self.cacheSizeLabel.stringValue = Format.size(UInt64(bytes ?? 0))
-                case .failure(let error):
-                    self.cacheSizeLabel.stringValue = Problem(error).title
-                }
-            }
         }
     }
 
@@ -309,8 +273,8 @@ final class SettingsController: NSWindowController, NSToolbarDelegate {
         }
     }
 
-    @objc private func dilationChanged(_ sender: Any?) {
-        settings.timeDilation = dilationPopup.indexOfSelectedItem + 1
+    @objc private func speedChanged(_ sender: Any?) {
+        settings.timeDilation = speedPopup.indexOfSelectedItem + 1
         save()
     }
 
@@ -326,23 +290,6 @@ final class SettingsController: NSWindowController, NSToolbarDelegate {
         settings.graphics = choice.value
         graphicsHelp.stringValue = choice.help
         save()
-    }
-
-    @objc private func chooseCacheFolder(_ sender: Any?) {
-        guard let window else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard let self, response == .OK, let url = panel.url else { return }
-            self.settings.cacheFolder = url.path
-            self.cacheField.stringValue = Self.shortened(url.path)
-            self.save()
-            self.updateCacheSize()
-        }
     }
 
     @objc private func copyCommand(_ sender: Any?) {
