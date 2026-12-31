@@ -3596,6 +3596,11 @@ void OpenGlesHle::register_gles(UserlandHleRegistry& registry)
         const auto binding = target == gles_abi::texture_rectangle_apple
                                  ? unit.bound_texture_rectangle
                                  : unit.bound_texture_2d;
+        if (!resources_.synchronize_texture_to_cpu(
+                binding, static_cast<std::uint32_t>(level), *renderer_)) {
+            set_gl_error(call, gles_abi::invalid_operation);
+            return;
+        }
         const auto error = resources_.update_texture_2d(call.memory(), binding,
             static_cast<std::uint32_t>(level), static_cast<std::uint32_t>(x),
             static_cast<std::uint32_t>(y), static_cast<std::uint32_t>(width),

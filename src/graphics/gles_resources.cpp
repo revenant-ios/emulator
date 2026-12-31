@@ -796,6 +796,15 @@ std::uint32_t GlesResourceStore::update_texture_2d(AddressSpace& memory,
                 static_cast<std::size_t>(y + row) * destination->second.width +
                 x);
     }
+    if (const auto& surface = destination->second.host_surface;
+        surface && !destination->second.surface_id && width != 0U &&
+        height != 0U) {
+        surface->replace_cpu_region(
+            { static_cast<std::int32_t>(x), static_cast<std::int32_t>(y), width,
+                height },
+            *decoded);
+        destination->second.host_generation = surface->cpu_generation();
+    }
     destination->second.revision = allocate_texture_revision();
     return gles_abi::no_error;
 }
