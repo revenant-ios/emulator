@@ -339,7 +339,7 @@ final class ReleaseRow: NSView {
         mark.image = NSImage(systemSymbolName: presentation.symbol, accessibilityDescription: presentation.text)
         mark.toolTip = presentation.text + (row.item.build.isEmpty ? "" : ", build \(row.item.build)")
         switch row.size {
-        case .unknown, .calculating: size.stringValue = "Calculating…"
+        case .unknown, .calculating: size.stringValue = ""
         case .bytes(let bytes): size.stringValue = Format.size(bytes)
         case .failed(let message): size.stringValue = message
         }
