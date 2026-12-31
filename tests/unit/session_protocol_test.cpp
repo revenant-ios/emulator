@@ -6,6 +6,7 @@
 #include "session_protocol/json.hpp"
 #include "session_protocol/session_record.hpp"
 #include "session_protocol/session_registry.hpp"
+#include "session_protocol/settle.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -193,6 +194,16 @@ void registry_tests(const std::filesystem::path& folder)
 
 }
 
+void settle_tests()
+{
+    using emulator::protocol::settle_is_stable;
+    CHECK(!settle_is_stable(false, true, 5000, 2000));
+    CHECK(!settle_is_stable(true, false, 5000, 2000));
+    CHECK(!settle_is_stable(true, true, 1999, 2000));
+    CHECK(settle_is_stable(true, true, 2000, 2000));
+    CHECK(settle_is_stable(true, true, 9000, 2000));
+}
+
 int main(int argc, char** argv)
 {
     if (argc < 2) {
@@ -202,6 +213,7 @@ int main(int argc, char** argv)
     json_tests();
     base64_tests();
     record_tests();
+    settle_tests();
     registry_tests(argv[1]);
     if (failures != 0) {
         std::fprintf(stderr, "session_protocol_test: %d failure(s)\n", failures);
