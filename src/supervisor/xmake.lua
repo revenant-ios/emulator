@@ -4,5 +4,7 @@
 
 target("revenant-session")
     set_kind("binary")
-    add_files("supervisor.cpp")
+    add_files("supervisor.cpp", "frame_source.cpp")
+    add_includedirs("include", {public = false})
     add_deps("emulator_session_protocol")
+    add_packages("libpng")

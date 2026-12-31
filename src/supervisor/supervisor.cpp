@@ -4,6 +4,7 @@
 //
 // Run one emulator session as a child process and serve its control commands, log and frames to local clients.
 
+#include "supervisor/frame_source.hpp"
 #include "session_protocol/base64.hpp"
 #include "session_protocol/json.hpp"
 #include "session_protocol/session_registry.hpp"
@@ -22,6 +23,7 @@
 #include <fstream>
 #include <sstream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <poll.h>
 #include <signal.h>
@@ -37,6 +39,11 @@
 extern char** environ;
 
 namespace protocol = emulator::protocol;
+
+using emulator::supervisor::EncodedFrame;
+using emulator::supervisor::FrameFormat;
+using emulator::supervisor::FrameSource;
+using emulator::supervisor::frame_format_from_name;
 
 namespace {
 
@@ -110,54 +117,6 @@ JsonValue reply_envelope(const std::string& request_id)
     return envelope;
 }
 
-std::optional<std::pair<std::uint32_t, std::uint32_t>> png_dimensions(const std::vector<std::uint8_t>& bytes)
-{
-    constexpr std::uint8_t signature[8] { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
-    if (bytes.size() < 24 || std::memcmp(bytes.data(), signature, sizeof(signature)) != 0)
-        return std::nullopt;
-    const auto read32 = [&](std::size_t offset) {
-        return (static_cast<std::uint32_t>(bytes[offset]) << 24U) | (static_cast<std::uint32_t>(bytes[offset + 1]) << 16U) |
-               (static_cast<std::uint32_t>(bytes[offset + 2]) << 8U) | static_cast<std::uint32_t>(bytes[offset + 3]);
-    };
-    return std::make_pair(read32(16), read32(20));
-}
-
-std::vector<std::uint8_t> read_bytes(const std::filesystem::path& path)
-{
-    const auto descriptor = ::open(path.c_str(), O_RDONLY);
-    if (descriptor < 0)
-        return {};
-    std::vector<std::uint8_t> bytes;
-    std::uint8_t chunk[65536];
-    while (true) {
-        const auto count = ::read(descriptor, chunk, sizeof(chunk));
-        if (count < 0 && errno == EINTR)
-            continue;
-        if (count <= 0)
-            break;
-        bytes.insert(bytes.end(), chunk, chunk + count);
-    }
-    ::close(descriptor);
-    return bytes;
-}
-
-struct FileIdentity {
-    std::uint64_t inode { 0 };
-    std::int64_t modified_ns { 0 };
-    std::int64_t size { 0 };
-    bool operator==(const FileIdentity&) const = default;
-};
-
-std::optional<FileIdentity> identity_of(const std::filesystem::path& path)
-{
-    struct stat status { };
-    if (::stat(path.c_str(), &status) != 0)
-        return std::nullopt;
-    return FileIdentity { status.st_ino,
-        static_cast<std::int64_t>(status.st_mtimespec.tv_sec) * 1'000'000'000LL + status.st_mtimespec.tv_nsec,
-        static_cast<std::int64_t>(status.st_size) };
-}
-
 struct Options {
     std::filesystem::path sessions_folder;
     std::filesystem::path run_folder;
@@ -168,6 +127,7 @@ struct Options {
     std::string network;
     std::string graphics;
     std::string host_cache;
+    std::string frame_source { "png" };
     std::filesystem::path emulator;
     std::vector<std::string> emulator_arguments;
 };
@@ -206,6 +166,11 @@ Options parse_options(int argc, char** argv)
     options.network = optional("--network");
     options.graphics = optional("--graphics");
     options.host_cache = optional("--host-cache");
+    if (values.contains("--frame-source")) {
+        if (!frame_format_from_name(values["--frame-source"]))
+            throw std::runtime_error { "--frame-source must be png or shared" };
+        options.frame_source = values["--frame-source"];
+    }
     return options;
 }
 
@@ -215,7 +180,9 @@ public:
     {
         std::filesystem::create_directories(options_.run_folder);
         protocol::ensure_private_folder(options_.sessions_folder);
-        frame_path_ = options_.run_folder / "frame.png";
+        const auto format = *frame_format_from_name(options_.frame_source);
+        frame_path_ = options_.run_folder / (format == FrameFormat::Png ? "frame.png" : "frame.raw");
+        frames_ = std::make_unique<FrameSource>(frame_path_, format);
         log_.open(options_.run_folder / "session.log", std::ios::app);
         record_.id = protocol::make_session_id(::getpid());
         record_.pid = ::getpid();
@@ -230,13 +197,6 @@ public:
         record_.graphics = options_.graphics;
         record_.host_cache = options_.host_cache;
         listener_ = listen_on(record_.socket);
-        try {
-            protocol::announce_session(options_.sessions_folder, record_);
-        } catch (...) {
-            ::close(listener_);
-            ::unlink(record_.socket.c_str());
-            throw;
-        }
     }
 
     ~Supervisor()
@@ -275,7 +235,7 @@ private:
         std::string output;
         std::size_t frame_rate { 0 };
         Clock::time_point next_frame { };
-        std::optional<FileIdentity> last_frame;
+        std::optional<std::uint64_t> last_frame;
         bool log { false };
     };
 
@@ -289,7 +249,7 @@ private:
     struct Settle {
         std::string id;
         std::uint64_t client { 0 };
-        std::optional<FileIdentity> identity;
+        std::optional<std::uint64_t> identity;
         std::int64_t last_change_ms { 0 };
     };
 
@@ -316,7 +276,7 @@ private:
         std::vector<std::string> arguments { options_.emulator.string() };
         arguments.insert(arguments.end(), options_.emulator_arguments.begin(), options_.emulator_arguments.end());
         arguments.push_back("--control-stdin");
-        arguments.push_back("--frame-output");
+        arguments.push_back(options_.frame_source == "png" ? "--frame-output" : "--frame-shared");
         arguments.push_back(frame_path_.string());
         std::vector<char*> argv;
         for (auto& argument : arguments)
@@ -451,6 +411,10 @@ private:
     void handle_child_line(const std::string& line)
     {
         log_line(line);
+        if (!announced_ && line.starts_with("[control] ready")) {
+            protocol::announce_session(options_.sessions_folder, record_);
+            announced_ = true;
+        }
         const auto is_status = line.starts_with(status_prefix);
         if (is_status && !pending_.empty()) {
             const auto pending = pending_.front();
@@ -623,7 +587,7 @@ private:
             send_reply(id, request_id, false, "a settle is already running", {});
             return;
         }
-        settle_ = Settle { std::to_string(++settle_count_), id, identity_of(frame_path_), now_ms() };
+        settle_ = Settle { std::to_string(++settle_count_), id, frames_->identity(), now_ms() };
         send_reply(id, request_id, true, {}, { "[transition] settle id=" + settle_->id });
     }
 
@@ -631,7 +595,7 @@ private:
     {
         if (!settle_)
             return;
-        const auto identity = identity_of(frame_path_);
+        const auto identity = frames_->identity();
         if (identity && identity != settle_->identity) {
             settle_->identity = identity;
             settle_->last_change_ms = now_ms();
@@ -653,22 +617,21 @@ private:
         }
         if (!due)
             return;
-        const auto identity = identity_of(frame_path_);
+        const auto identity = frames_->identity();
         if (!identity)
             return;
-        std::optional<std::vector<std::uint8_t>> bytes;
+        std::optional<EncodedFrame> frame;
         std::optional<std::string> encoded;
         for (auto& [id, client] : clients_) {
             if (client.frame_rate == 0 || now < client.next_frame || client.last_frame == identity ||
                 client.output.size() >= frame_backlog_bytes)
                 continue;
-            if (!bytes) {
-                bytes = read_bytes(frame_path_);
-                const auto dimensions = png_dimensions(*bytes);
-                if (!dimensions)
+            if (!frame) {
+                frame = frames_->encode();
+                if (!frame)
                     return;
-                encoded = protocol::base64_encode(*bytes);
-                frame_dimensions_ = *dimensions;
+                encoded = protocol::base64_encode(frame->png);
+                frame_dimensions_ = { frame->width, frame->height };
             }
             auto message = JsonValue::object();
             message["type"] = "frame";
@@ -776,11 +739,13 @@ private:
     std::ofstream log_;
     protocol::SessionRecord record_;
     std::filesystem::path frame_path_;
+    std::unique_ptr<FrameSource> frames_;
     int listener_ { -1 };
     pid_t child_ { 0 };
     int child_in_ { -1 };
     int child_out_ { -1 };
     bool child_exited_ { false };
+    bool announced_ { false };
     bool finished_ { false };
     int exit_status_ { 1 };
     std::string partial_;

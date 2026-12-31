@@ -583,6 +583,7 @@ LaunchResult launch_session(const LaunchOptions& options)
         "--time-scale", std::to_string(options.time_dilation),
         "--network", options.network, "--graphics", options.graphics,
         "--host-cache", options.cache_folder.string(),
+        "--frame-source", options.dialect == EmulatorDialect::ILEmu ? "shared" : "png",
     };
     if (!options.label.empty()) {
         arguments.push_back("--label");
