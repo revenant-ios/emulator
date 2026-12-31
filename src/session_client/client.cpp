@@ -7,6 +7,7 @@
 #include "session_client/client.hpp"
 
 #include <algorithm>
+#include <set>
 #include <cerrno>
 #include <cmath>
 #include <condition_variable>
@@ -66,6 +67,27 @@ namespace {
         return text;
     }
 
+    void mark_setup_done(const std::filesystem::path& rootfs, std::optional<int> setup_version)
+    {
+        const auto plutil = std::string { "/usr/bin/plutil" };
+        const auto preferences = rootfs / "private/var/mobile/Library/Preferences";
+        std::filesystem::create_directories(preferences);
+        for (const auto* name : { "com.apple.purplebuddy", "com.apple.purplebuddy.notbackedup" }) {
+            const auto file = preferences / (std::string { name } + ".plist");
+            if (!std::filesystem::is_regular_file(file))
+                capture_output(plutil, { "-create", "binary1", file.string() });
+            for (const auto* key : { "SetupDone", "SetupFinishedAllSteps", "AssistantPresented" })
+                capture_output(plutil, { "-replace", key, "-bool", "YES", file.string() });
+            if (setup_version)
+                capture_output(plutil, { "-replace", "SetupVersion", "-integer", std::to_string(*setup_version), file.string() });
+        }
+        const auto ark = rootfs / "private/var/root/Library/Lockdown/data_ark.plist";
+        std::filesystem::create_directories(ark.parent_path());
+        if (!std::filesystem::is_regular_file(ark))
+            capture_output(plutil, { "-create", "xml1", ark.string() });
+        capture_output(plutil, { "-replace", "com\\.apple\\.purplebuddy-SetupState", "-string", "DONE", ark.string() });
+    }
+
     void place_guest_installer(const std::filesystem::path& rootfs, const std::filesystem::path& program)
     {
         const auto installed = rootfs / std::string { guest_installer };
@@ -73,6 +95,13 @@ namespace {
         std::filesystem::copy_file(program, installed, std::filesystem::copy_options::overwrite_existing);
         std::filesystem::permissions(installed, std::filesystem::perms::owner_all | std::filesystem::perms::group_read |
             std::filesystem::perms::group_exec | std::filesystem::perms::others_read | std::filesystem::perms::others_exec);
+        const auto sblaunch = program.parent_path() / "revenant-sblaunch";
+        if (std::filesystem::is_regular_file(sblaunch)) {
+            const auto launcher = rootfs / "private/var/revenant/libexec/revenant-sblaunch";
+            std::filesystem::copy_file(sblaunch, launcher, std::filesystem::copy_options::overwrite_existing);
+            std::filesystem::permissions(launcher, std::filesystem::perms::owner_all | std::filesystem::perms::group_read |
+                std::filesystem::perms::group_exec | std::filesystem::perms::others_read | std::filesystem::perms::others_exec);
+        }
         std::filesystem::create_directories(rootfs / std::string { guest_install_folder } / "requests");
         std::filesystem::create_directories(rootfs / std::string { guest_install_folder } / "staging");
         const auto line = "bsexec .. /" + std::string { guest_installer } + "\n";
@@ -594,6 +623,8 @@ LaunchResult launch_session(const LaunchOptions& options)
     const auto rootfs = result.run_folder / "rootfs";
     if (::clonefile(options.firmware_rootfs.c_str(), rootfs.c_str(), 0) != 0)
         throw ClientError { "cannot clone " + options.firmware_rootfs.string() + " to " + rootfs.string() + ": " + errno_text() };
+    if (options.setup_version)
+        mark_setup_done(rootfs, options.setup_version);
     const auto installer = options.installer_program.empty() ? bundled_installer_program() : options.installer_program;
     if (std::filesystem::is_regular_file(installer))
         place_guest_installer(rootfs, installer);
@@ -713,26 +744,57 @@ void stop_session(const SessionRecord& record, std::chrono::milliseconds timeout
 
 namespace {
 
-    std::uintmax_t size_or_zero(const std::filesystem::path& path)
+    std::vector<std::string> split_on(const std::string& text, std::string_view separator)
     {
-        std::error_code error;
-        const auto size = std::filesystem::file_size(path, error);
-        return error ? 0 : size;
+        std::vector<std::string> parts;
+        std::size_t start = 0;
+        while (start <= text.size() && !text.empty()) {
+            const auto found = text.find(separator, start);
+            parts.push_back(text.substr(start, found == std::string::npos ? std::string::npos : found - start));
+            if (found == std::string::npos)
+                break;
+            start = found + separator.size();
+        }
+        return parts;
     }
 
-    std::vector<std::string> installd_errors_since(const std::filesystem::path& log, std::uintmax_t offset)
+    std::vector<int> version_numbers(const std::string& version)
     {
-        std::vector<std::string> lines;
-        std::ifstream input { log, std::ios::binary };
-        if (!input)
-            return lines;
-        input.seekg(static_cast<std::streamoff>(offset));
-        std::string line;
-        while (std::getline(input, line)) {
-            if (line.find("<err>") != std::string::npos)
-                lines.push_back(line);
+        std::vector<int> numbers;
+        for (const auto& part : split_on(version, ".")) {
+            numbers.push_back(part.empty() ? 0 : std::atoi(part.c_str()));
         }
-        return lines;
+        return numbers;
+    }
+
+    int compare_versions(const std::string& left, const std::string& right)
+    {
+        const auto a = version_numbers(left);
+        const auto b = version_numbers(right);
+        for (std::size_t index = 0; index < std::max(a.size(), b.size()); ++index) {
+            const auto x = index < a.size() ? a[index] : 0;
+            const auto y = index < b.size() ? b[index] : 0;
+            if (x != y)
+                return x < y ? -1 : 1;
+        }
+        return 0;
+    }
+
+    std::filesystem::path rootfs_of(const SessionRecord& session)
+    {
+        if (session.run_folder.empty())
+            throw ClientError { "session " + session.id + " does not name its run folder, so it cannot take an install" };
+        return std::filesystem::path { session.run_folder } / "rootfs";
+    }
+
+    std::filesystem::path install_folder_of(const SessionRecord& session)
+    {
+        if (session.run_folder.empty())
+            throw ClientError { "session " + session.id + " does not name its run folder, so it cannot take an install" };
+        const auto folder = rootfs_of(session) / std::string { guest_install_folder };
+        if (!std::filesystem::is_directory(folder))
+            throw ClientError { "session " + session.id + " has no guest installer: " + folder.string() + " is missing" };
+        return folder;
     }
 
     std::map<std::string, std::string> result_fields(const std::string& text)
@@ -748,6 +810,280 @@ namespace {
         return fields;
     }
 
+    GuestAnswer ask_guest(const SessionRecord& session, const std::string& body, std::chrono::milliseconds timeout)
+    {
+        const auto requests = install_folder_of(session) / "requests";
+        const auto token = random_token();
+        const auto request = requests / (token + ".request");
+        const auto results = requests / (token + ".result");
+        const auto temporary = requests / (token + ".request.tmp");
+        {
+            std::ofstream output { temporary, std::ios::binary | std::ios::trunc };
+            output << body;
+        }
+        std::filesystem::rename(temporary, request);
+        const auto deadline = Clock::now() + timeout;
+        while (!std::filesystem::exists(results)) {
+            if (Clock::now() >= deadline) {
+                throw ClientError { "the guest installer of session " + session.id + " did not answer within " +
+                    std::to_string(timeout.count()) + " ms; its request is " + request.string() };
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds { 200 });
+        }
+        const auto fields = result_fields(read_file_text(results));
+        const auto field = [&fields](const std::string& key) {
+            const auto found = fields.find(key);
+            return found == fields.end() ? std::string { } : found->second;
+        };
+        GuestAnswer answer;
+        answer.ok = field("status") == "ok";
+        answer.error = field("error");
+        if (!field("detail").empty())
+            answer.details = split_on(field("detail"), " | ");
+        std::error_code ignored;
+        std::filesystem::remove(request, ignored);
+        std::filesystem::remove(results, ignored);
+        return answer;
+    }
+
+    std::optional<std::filesystem::path> find_ldid()
+    {
+        if (const auto* variable = std::getenv("PATH")) {
+            for (const auto& directory : split_on(variable, ":")) {
+                const auto candidate = std::filesystem::path { directory } / "ldid";
+                if (std::filesystem::is_regular_file(candidate))
+                    return candidate;
+            }
+        }
+        std::error_code error;
+        for (const auto& entry : std::filesystem::recursive_directory_iterator { home_folder() / ".xmake" / "packages" / "l" / "ldid", error }) {
+            if (entry.path().filename() == "ldid" && entry.path().parent_path().filename() == "bin")
+                return entry.path();
+        }
+        return std::nullopt;
+    }
+
+    bool is_macho_file(const std::filesystem::path& path)
+    {
+        std::ifstream input { path, std::ios::binary };
+        std::uint32_t magic = 0;
+        input.read(reinterpret_cast<char*>(&magic), sizeof(magic));
+        return input.gcount() == sizeof(magic) && (magic == 0xfeedfaceU || magic == 0xfeedfacfU ||
+            magic == 0xcafebabeU || magic == 0xcefaedfeU || magic == 0xcffaedfeU || magic == 0xbebafecaU);
+    }
+
+    void set_package_modes(const std::filesystem::path& bundle)
+    {
+        std::filesystem::permissions(bundle, std::filesystem::perms::owner_all | std::filesystem::perms::group_read |
+            std::filesystem::perms::group_exec | std::filesystem::perms::others_read | std::filesystem::perms::others_exec);
+        for (const auto& entry : std::filesystem::recursive_directory_iterator { bundle }) {
+            if (entry.is_directory()) {
+                std::filesystem::permissions(entry.path(), std::filesystem::perms::owner_all |
+                    std::filesystem::perms::group_read | std::filesystem::perms::group_exec |
+                    std::filesystem::perms::others_read | std::filesystem::perms::others_exec);
+            } else if (entry.is_regular_file()) {
+                const auto executable = is_macho_file(entry.path());
+                std::filesystem::permissions(entry.path(), std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
+                    std::filesystem::perms::group_read | std::filesystem::perms::others_read |
+                    (executable ? std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec |
+                        std::filesystem::perms::others_exec : std::filesystem::perms::none));
+            }
+        }
+    }
+
+    struct ArchiveMember {
+        std::string name;
+        std::string bytes;
+    };
+
+    std::vector<ArchiveMember> ar_members(const std::filesystem::path& archive)
+    {
+        std::vector<ArchiveMember> members;
+        const auto text = read_file_text(archive);
+        if (text.compare(0, 8, "!<arch>\n") != 0)
+            return members;
+        std::string long_names;
+        std::size_t offset = 8;
+        while (offset + 60 <= text.size()) {
+            auto name = text.substr(offset, 16);
+            auto size = static_cast<std::size_t>(std::stoull(text.substr(offset + 48, 10)));
+            offset += 60;
+            if (name.starts_with("#1/")) {
+                const auto length = static_cast<std::size_t>(std::stoull(name.substr(3)));
+                name = text.substr(offset, length);
+                name = name.substr(0, name.find('\0'));
+                offset += length;
+                size -= length;
+            } else if (name.starts_with("//")) {
+                long_names = text.substr(offset, size);
+                offset += size + (size % 2U);
+                continue;
+            } else if (name.starts_with("/") && name.size() > 1 && name[1] >= '0' && name[1] <= '9') {
+                const auto start = static_cast<std::size_t>(std::stoull(name.substr(1)));
+                const auto end = long_names.find("/\n", start);
+                name = long_names.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            } else {
+                name = name.substr(0, name.find_last_not_of(" /") + 1U);
+            }
+            if (offset + size > text.size())
+                break;
+            if (name != "__.SYMDEF" && name != "__.SYMDEF SORTED")
+                members.push_back({ name, text.substr(offset, size) });
+            offset += size + (size % 2U);
+        }
+        return members;
+    }
+
+    std::vector<std::string> archive_entries(const std::filesystem::path& archive)
+    {
+        std::vector<std::string> entries;
+        const auto listing = capture_output("/usr/bin/tar", { "-tf", archive.string() });
+        if (!listing)
+            return entries;
+        for (auto entry : split_on(*listing, "\n")) {
+            while (entry.starts_with("./"))
+                entry = entry.substr(2);
+            if (!entry.empty())
+                entries.push_back(entry);
+        }
+        return entries;
+    }
+
+    void write_bytes(const std::filesystem::path& path, const std::string& bytes)
+    {
+        std::ofstream output { path, std::ios::binary | std::ios::trunc };
+        output << bytes;
+    }
+
+    void install_bundle(const SessionRecord& session, const std::filesystem::path& bundle, InstallResult& result,
+        std::chrono::milliseconds timeout)
+    {
+        const auto app = application_info(bundle);
+        const auto name = app.display_name;
+        if (app.bundle_identifier.empty() || app.executable_name.empty())
+            throw RefusedError { bundle.filename().string() + " has no CFBundleIdentifier or CFBundleExecutable, so it is not an application" };
+        if (!app.slices)
+            throw RefusedError { name + " has no readable Mach-O executable, so it is refused" };
+        bool encrypted = false;
+        bool armv7 = false;
+        bool signed_all = true;
+        for (const auto& slice : *app.slices) {
+            encrypted = encrypted || slice.encrypted;
+            armv7 = armv7 || (slice.cpu_type == 12U && (slice.cpu_subtype == 6U || slice.cpu_subtype == 9U));
+            signed_all = signed_all && slice.signed_code;
+        }
+        if (encrypted) {
+            throw RefusedError { name + " is an App Store app: its executable is encrypted with FairPlay, and it cannot run "
+                "on the emulator. Use a decrypted copy of the app." };
+        }
+        if (!armv7) {
+            throw RefusedError { name + " has no ARMv6 or ARMv7 executable, and this device is an ARMv7 iPhone, so it is refused." };
+        }
+        if (session.release.empty()) {
+            throw RefusedError { "session " + session.id + " names no iOS release, so the minimum version of " + name +
+                " cannot be checked" };
+        }
+        if (!app.minimum_os.empty() && compare_versions(app.minimum_os, session.release) > 0) {
+            throw RefusedError { name + " needs iOS " + app.minimum_os + "; this session runs iOS " + session.release +
+                ", so it is refused." };
+        }
+
+        const auto root = rootfs_of(session);
+        const auto applications = root / "Applications";
+        const auto target = applications / bundle.filename();
+        std::filesystem::create_directories(applications);
+        std::error_code ignored;
+        std::filesystem::remove_all(target, ignored);
+        std::filesystem::copy(bundle, target,
+            std::filesystem::copy_options::recursive | std::filesystem::copy_options::copy_symlinks);
+        set_package_modes(target);
+        if (!signed_all) {
+            const auto ldid = find_ldid();
+            if (!ldid)
+                throw RefusedError { name + " is not signed, and no ldid was found to sign it ad hoc" };
+            if (!capture_output(*ldid, { "-S", (target / app.executable_name).string() }))
+                throw RefusedError { name + " could not be signed ad hoc with " + ldid->string() };
+        }
+        const auto guest = "/Applications/" + bundle.filename().string();
+        result.answer = ask_guest(session, "kind=refresh\nidentifier=" + app.bundle_identifier + "\nowned=" + guest + "\n", timeout);
+        result.package.bundle_identifier = app.bundle_identifier;
+        result.package.display_name = name;
+        result.installed_path = guest;
+    }
+
+    void install_deb(const SessionRecord& session, const std::filesystem::path& package, const std::filesystem::path& scratch,
+        InstallResult& result, std::chrono::milliseconds timeout)
+    {
+        const auto folder = install_folder_of(session);
+        const auto rootfs = rootfs_of(session);
+        if (std::filesystem::is_regular_file(rootfs / "usr" / "bin" / "dpkg")) {
+            const auto token = random_token();
+            const auto staged = folder / "staging" / token;
+            std::filesystem::create_directories(staged);
+            std::filesystem::copy_file(package, staged / package.filename());
+            const auto body = "kind=deb\npath=/" + std::string { guest_install_folder } + "/staging/" + token + "/" +
+                package.filename().string() + "\n";
+            result.answer = ask_guest(session, body, timeout);
+            std::error_code ignored;
+            std::filesystem::remove_all(staged, ignored);
+            return;
+        }
+        const auto members = ar_members(package);
+        std::optional<ArchiveMember> control;
+        std::optional<ArchiveMember> data;
+        for (const auto& member : members) {
+            if (member.name.starts_with("control.tar"))
+                control = member;
+            else if (member.name.starts_with("data.tar"))
+                data = member;
+        }
+        if (!control || !data)
+            throw RefusedError { package.filename().string() + " has no control or data archive, so it is not a Debian package" };
+        const auto control_archive = scratch / control->name;
+        const auto data_archive = scratch / data->name;
+        write_bytes(control_archive, control->bytes);
+        write_bytes(data_archive, data->bytes);
+
+        std::vector<std::string> scripts;
+        const auto entries = archive_entries(control_archive);
+        for (const auto* script : { "preinst", "postinst", "prerm", "postrm" }) {
+            if (std::find(entries.begin(), entries.end(), script) != entries.end())
+                scripts.push_back(script);
+        }
+        if (!scripts.empty()) {
+            std::string names;
+            for (const auto& script : scripts)
+                names += (names.empty() ? "" : ", ") + script;
+            throw RefusedError { package.filename().string() + " has maintainer scripts (" + names + "), which dpkg runs as root, "
+                "and this root has no dpkg to run them, so the package is refused." };
+        }
+        std::string identifier;
+        if (const auto text = capture_output("/usr/bin/tar", { "-xOf", control_archive.string(), "./control" })) {
+            for (const auto& line : split_on(*text, "\n")) {
+                if (line.starts_with("Package:")) {
+                    auto value = line.substr(8);
+                    value.erase(0, value.find_first_not_of(" \t"));
+                    identifier = value;
+                }
+            }
+        }
+        std::vector<std::string> created;
+        for (const auto& entry : archive_entries(data_archive)) {
+            if (!std::filesystem::exists(rootfs / entry))
+                created.push_back(entry);
+        }
+        if (!capture_output("/usr/bin/tar", { "-xpf", data_archive.string(), "-C", rootfs.string() }))
+            throw RefusedError { "cannot unpack the data of " + package.filename().string() + " into " + rootfs.string() };
+        std::string body = "kind=refresh\nidentifier=" + identifier + "\n";
+        for (const auto& entry : created)
+            body += "entry=/" + entry + "\n";
+        result.answer = ask_guest(session, body, timeout);
+        result.package.bundle_identifier = identifier;
+        result.package.display_name = identifier;
+        if (!created.empty())
+            result.installed_path = "/" + created.front();
+    }
+
 }
 
 InstallResult install_package(const SessionRecord& session, const std::filesystem::path& package,
@@ -756,71 +1092,42 @@ InstallResult install_package(const SessionRecord& session, const std::filesyste
     InstallResult result;
     result.package = inspect_package(package);
     if (result.package.kind == PackageKind::Unknown)
-        throw ClientError { "not an IPA, DEB or application folder: " + package.string() };
-    if (result.package.encrypted && *result.package.encrypted)
-        throw ClientError { result.package.display_name + " is an App Store app: its executable is encrypted with "
-            "FairPlay, and it cannot run on the emulator. Use a decrypted copy of the app." };
-    if (session.run_folder.empty())
-        throw ClientError { "session " + session.id + " does not name its run folder, so it cannot take an install" };
-
-    const auto rootfs = std::filesystem::path { session.run_folder } / "rootfs";
-    const auto install_folder = rootfs / std::string { guest_install_folder };
-    if (!std::filesystem::is_directory(install_folder))
-        throw ClientError { "session " + session.id + " has no guest installer: " + install_folder.string() + " is missing" };
-    const auto requests = install_folder / "requests";
+        throw RefusedError { "not an IPA, DEB or application folder: " + package.string() };
     const auto token = random_token();
-    const auto staged_folder = install_folder / "staging" / token;
-    const auto source = package.filename().empty() ? package.parent_path() : package;
-    const auto name = source.filename().string();
-    const auto staged = staged_folder / name;
-    const auto request = requests / (token + ".request");
-    const auto results = requests / (token + ".result");
-    const auto installd_log = rootfs / std::string { guest_installd_log };
-    const auto installd_offset = size_or_zero(installd_log);
-
-    std::filesystem::create_directories(staged_folder);
-    if (std::filesystem::is_directory(source)) {
-        std::filesystem::copy(source, staged,
-            std::filesystem::copy_options::recursive | std::filesystem::copy_options::copy_symlinks);
-    } else {
-        std::filesystem::copy_file(source, staged);
-    }
-
-    const std::string kind = result.package.kind == PackageKind::Deb ? "deb"
-        : result.package.kind == PackageKind::Ipa ? "ipa" : "app";
-    const auto guest_path = "/" + std::string { guest_install_folder } + "/staging/" + token + "/" + name;
-    const auto temporary = requests / (token + ".request.tmp");
-    {
-        std::ofstream output { temporary, std::ios::binary | std::ios::trunc };
-        output << "kind=" << kind << "\npath=" << guest_path << "\n";
-    }
-    std::filesystem::rename(temporary, request);
-
-    const auto deadline = Clock::now() + timeout;
-    while (!std::filesystem::exists(results)) {
-        if (Clock::now() >= deadline) {
-            throw ClientError { "the installer of session " + session.id + " did not answer within " +
-                std::to_string(timeout.count()) + " ms; its request is " + request.string() };
+    const auto scratch = protocol::default_runs_folder().parent_path() / "install" / token;
+    std::filesystem::create_directories(scratch);
+    try {
+        if (result.package.kind == PackageKind::Deb) {
+            install_deb(session, package, scratch, result, timeout);
+        } else {
+            std::filesystem::path bundle = package;
+            if (result.package.kind == PackageKind::Ipa) {
+                if (!capture_output("/usr/bin/ditto", { "-x", "-k", package.string(), scratch.string() }))
+                    throw RefusedError { "cannot unpack " + package.filename().string() };
+                std::error_code error;
+                for (const auto& entry : std::filesystem::directory_iterator { scratch / "Payload", error }) {
+                    if (entry.path().extension() == ".app")
+                        bundle = entry.path();
+                }
+                if (bundle == package)
+                    throw RefusedError { package.filename().string() + " has no application in its Payload folder" };
+            }
+            install_bundle(session, bundle, result, timeout);
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds { 200 });
+    } catch (...) {
+        std::error_code ignored;
+        std::filesystem::remove_all(scratch, ignored);
+        throw;
     }
-
-    const auto fields = result_fields(read_file_text(results));
-    const auto field = [&fields](const std::string& key) {
-        const auto found = fields.find(key);
-        return found == fields.end() ? std::string { } : found->second;
-    };
-    result.status = field("status");
-    result.installed = result.status == "installed";
-    result.error = field("error");
-    result.detail = field("detail");
-    result.installd_errors = installd_errors_since(installd_log, installd_offset);
-
     std::error_code ignored;
-    std::filesystem::remove_all(staged_folder, ignored);
-    std::filesystem::remove(request, ignored);
-    std::filesystem::remove(results, ignored);
+    std::filesystem::remove_all(scratch, ignored);
     return result;
+}
+
+GuestAnswer launch_application(const SessionRecord& session, std::string_view bundle_identifier,
+    std::chrono::milliseconds timeout)
+{
+    return ask_guest(session, "kind=launch\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
 }
 
 std::filesystem::path application_firmware_folder(const std::optional<std::filesystem::path>& override_folder)

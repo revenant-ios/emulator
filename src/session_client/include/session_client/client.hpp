@@ -32,6 +32,11 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+class RefusedError : public ClientError {
+public:
+    using ClientError::ClientError;
+};
+
 class Connection {
 public:
     [[nodiscard]] static std::unique_ptr<Connection> open(
@@ -80,6 +85,7 @@ struct LaunchOptions {
     std::string graphics { "software" };
     std::string boot_arguments;
     std::filesystem::path installer_program;
+    std::optional<int> setup_version;
 };
 
 struct LaunchResult {
@@ -93,17 +99,22 @@ struct LaunchResult {
     pid_t pid, std::chrono::milliseconds timeout);
 void stop_session(const SessionRecord& record, std::chrono::milliseconds timeout);
 
+struct GuestAnswer {
+    bool ok { false };
+    std::vector<std::string> details;
+    std::string error;
+};
+
 struct InstallResult {
     PackageInfo package;
-    bool installed { false };
-    std::string status;
-    std::string error;
-    std::string detail;
-    std::vector<std::string> installd_errors;
+    std::string installed_path;
+    GuestAnswer answer;
 };
 
 [[nodiscard]] InstallResult install_package(const SessionRecord& session,
     const std::filesystem::path& package, std::chrono::milliseconds timeout);
+[[nodiscard]] GuestAnswer launch_application(const SessionRecord& session, std::string_view bundle_identifier,
+    std::chrono::milliseconds timeout);
 
 enum class FirmwareState { NotDownloaded, Downloading, Installed, Failed };
 

@@ -62,7 +62,7 @@ const std::vector<std::string> value_options {
     "--session", "--sessions-folder", "--timeout", "--count", "--hold-ms", "--duration-ms", "--steps",
     "--label", "--device", "--firmware", "--rootfs", "--time-dilation", "--network", "--graphics",
     "--cache-folder", "--application-folder", "--emulator", "--dialect", "--firmware-folder", "--for", "--timeout-ms",
-    "--boot-args",
+    "--boot-args", "--setup-version",
 };
 
 Arguments parse_arguments(int argc, char** argv, int first)
@@ -238,6 +238,8 @@ int command_start(const Arguments& arguments)
         : settings.cache_folder;
     options.label = arguments.option("--label").value_or("");
     options.boot_arguments = arguments.option("--boot-args").value_or("");
+    if (const auto version = arguments.option("--setup-version"))
+        options.setup_version = std::stoi(*version);
     options.time_dilation = arguments.option("--time-dilation") ? std::stoi(*arguments.option("--time-dilation")) : settings.time_dilation;
     options.network = arguments.option("--network").value_or(settings.network);
     options.graphics = arguments.option("--graphics").value_or(settings.graphics);
@@ -356,6 +358,13 @@ int command_inspect(const Arguments& arguments)
     return exit_ok;
 }
 
+void print_guest_failure(const std::string& error, const std::vector<std::string>& details)
+{
+    std::cerr << "error: " << (error.empty() ? "the guest installer failed" : error) << '\n';
+    for (const auto& detail : details)
+        std::cerr << "detail: " << detail << '\n';
+}
+
 int command_install(const Arguments& arguments)
 {
     if (arguments.positional.size() != 1)
@@ -364,28 +373,44 @@ int command_install(const Arguments& arguments)
     const auto result = emulator::client::install_package(record, arguments.positional.front(), timeout_of(arguments, 600));
     if (arguments.flag("--json")) {
         auto object = JsonValue::object();
-        object["installed"] = result.installed;
-        object["status"] = result.status;
+        object["installed"] = result.answer.ok;
         object["bundle_identifier"] = result.package.bundle_identifier;
-        object["error"] = result.error;
-        object["detail"] = result.detail;
-        auto errors = JsonValue::array();
-        for (const auto& line : result.installd_errors)
-            errors.push_back(line);
-        object["installd"] = errors;
+        object["path"] = result.installed_path;
+        object["error"] = result.answer.error;
+        auto details = JsonValue::array();
+        for (const auto& line : result.answer.details)
+            details.push_back(line);
+        object["details"] = details;
         print_json(object);
-        return result.installed ? exit_ok : exit_failed;
+        return result.answer.ok ? exit_ok : exit_failed;
     }
-    if (result.installed) {
-        std::cout << "installed " << result.package.bundle_identifier << '\n';
-        return exit_ok;
+    if (!result.answer.ok) {
+        print_guest_failure(result.answer.error, result.answer.details);
+        return exit_failed;
     }
-    std::cerr << "error: " << (result.error.empty() ? "the installation failed" : result.error) << '\n';
-    if (!result.detail.empty())
-        std::cerr << "detail: " << result.detail << '\n';
-    for (const auto& line : result.installd_errors)
-        std::cerr << "installd: " << line << '\n';
-    return exit_failed;
+    std::cout << "installed " << result.package.bundle_identifier << " at " << result.installed_path << '\n';
+    return exit_ok;
+}
+
+int command_launch(const Arguments& arguments)
+{
+    if (arguments.positional.size() != 1)
+        throw UsageError { "launch takes one bundle identifier" };
+    const auto record = select_session(arguments);
+    const auto answer = emulator::client::launch_application(record, arguments.positional.front(), timeout_of(arguments, 120));
+    if (arguments.flag("--json")) {
+        auto object = JsonValue::object();
+        object["launched"] = answer.ok;
+        object["error"] = answer.error;
+        print_json(object);
+        return answer.ok ? exit_ok : exit_failed;
+    }
+    if (!answer.ok) {
+        print_guest_failure(answer.error, answer.details);
+        return exit_failed;
+    }
+    std::cout << "launched " << arguments.positional.front() << '\n';
+    return exit_ok;
 }
 
 int command_devices(const Arguments& arguments)
@@ -451,7 +476,7 @@ void usage()
         "  list [--json]\n"
         "  start (--firmware DEVICE/RELEASE | --rootfs PATH) [--device ID] [--label TEXT]\n"
         "        [--time-dilation 1..16] [--network host|isolated|loopback] [--graphics software|vulkan|auto]\n"
-        "        [--cache-folder DIR] [--boot-args ARGUMENTS] [--timeout SECONDS] [--json]\n"
+        "        [--cache-folder DIR] [--boot-args ARGUMENTS] [--setup-version N] [--timeout SECONDS] [--json]\n"
         "  stop [--session SEL] [--timeout SECONDS]\n"
         "  screenshot [--session SEL] PATH\n"
         "  status | home | lock [--hold-ms N] | unlock | volume-up | volume-down [--session SEL]\n"
@@ -462,7 +487,8 @@ void usage()
         "  settle [--timeout SECONDS]\n"
         "  devices [--json]\n"
         "  inspect PACKAGE [--json]   an .ipa, .deb or .app: kind, identifier, version, encryption\n"
-        "  install PACKAGE [--session SEL] [--timeout SECONDS]   copies it into the session and waits for the system's installer\n"
+        "  install PACKAGE [--session SEL] [--timeout SECONDS]   places it in the session's /Applications (or its .deb data) and refreshes it\n"
+        "  launch BUNDLE-ID [--session SEL] [--timeout SECONDS]   launches an installed application through SpringBoard\n"
         "  firmware list [--json]\n"
         "  mcp                      serve the operations to an agent over stdio (JSON-RPC)\n"
         "  every command takes --session SEL (id, pid or label; optional when one session runs),\n"
@@ -552,6 +578,8 @@ int main(int argc, char** argv)
             return command_inspect(arguments);
         if (command == "install")
             return command_install(arguments);
+        if (command == "launch")
+            return command_launch(arguments);
         if (command == "firmware") {
             if (arguments.positional.size() != 1 || arguments.positional.front() != "list")
                 throw UsageError { "firmware takes list" };
@@ -564,6 +592,9 @@ int main(int argc, char** argv)
     } catch (const UsageError& error) {
         std::cerr << "usage: " << error.what() << '\n';
         return exit_usage;
+    } catch (const emulator::client::RefusedError& error) {
+        std::cerr << "error: " << error.what() << '\n';
+        return exit_failed;
     } catch (const ClientError& error) {
         std::cerr << "error: " << error.what() << '\n';
         const std::string text = error.what();
