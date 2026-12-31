@@ -28,10 +28,9 @@ public:
     [[nodiscard]] std::vector<LiveControlCommand> poll() override;
     void wait_for(std::chrono::nanoseconds timeout) override;
     [[nodiscard]] bool closed() const override { return closed_; }
-
-private:
     [[nodiscard]] std::vector<LiveControlCommand> parse_line(std::string line);
 
+private:
     int descriptor_ { };
     DisplayGeometry geometry_;
     SystemGestures system_gestures_;
