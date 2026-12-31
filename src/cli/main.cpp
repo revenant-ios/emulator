@@ -414,6 +414,34 @@ int command_launch(const Arguments& arguments)
     return exit_ok;
 }
 
+int command_apps(const Arguments& arguments)
+{
+    if (!arguments.positional.empty())
+        throw UsageError { "apps takes no argument" };
+    const auto record = select_session(arguments);
+    std::vector<emulator::client::InstalledApplication> applications;
+    for (const auto* type : { "System", "User" }) {
+        const auto listed = emulator::client::installed_applications(record, type, timeout_of(arguments, 120));
+        applications.insert(applications.end(), listed.begin(), listed.end());
+    }
+    if (arguments.flag("--json")) {
+        auto array = JsonValue::array();
+        for (const auto& application : applications) {
+            auto entry = JsonValue::object();
+            entry["bundle_identifier"] = application.bundle_identifier;
+            entry["type"] = application.type;
+            entry["path"] = application.path;
+            entry["name"] = application.name;
+            array.push_back(entry);
+        }
+        print_json(array);
+        return exit_ok;
+    }
+    for (const auto& application : applications)
+        std::cout << application.bundle_identifier << '\t' << application.type << '\t' << application.path << '\t' << application.name << '\n';
+    return exit_ok;
+}
+
 int command_devices(const Arguments& arguments)
 {
     if (arguments.flag("--json")) {
@@ -490,6 +518,7 @@ void usage()
         "  inspect PACKAGE [--json]   an .ipa, .deb or .app: kind, identifier, version, encryption\n"
         "  install PACKAGE [--session SEL] [--timeout SECONDS]   places it in the session's /Applications (or its .deb data) and refreshes it\n"
         "  launch BUNDLE-ID [--session SEL] [--timeout SECONDS]   launches an installed application through SpringBoard\n"
+        "  apps [--session SEL] [--timeout SECONDS]   the applications installd lists, System and User: identifier, type, path, name\n"
         "  firmware list [--json]\n"
         "  mcp                      serve the operations to an agent over stdio (JSON-RPC)\n"
         "  every command takes --session SEL (id, pid or label; optional when one session runs),\n"
@@ -581,6 +610,8 @@ int main(int argc, char** argv)
             return command_install(arguments);
         if (command == "launch")
             return command_launch(arguments);
+        if (command == "apps")
+            return command_apps(arguments);
         if (command == "firmware") {
             if (arguments.positional.size() != 1 || arguments.positional.front() != "list")
                 throw UsageError { "firmware takes list" };

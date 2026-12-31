@@ -1134,6 +1134,41 @@ GuestAnswer launch_application(const SessionRecord& session, std::string_view bu
     return ask_guest(session, "kind=launch\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
 }
 
+std::vector<InstalledApplication> installed_applications(const SessionRecord& session, std::string_view application_type,
+    std::chrono::milliseconds timeout)
+{
+    const std::string type { application_type };
+    const auto answer = ask_guest(session, "kind=apps\napplication-type=" + type + "\n", timeout);
+    if (!answer.ok)
+        throw ClientError { answer.error.empty() ? "the guest could not list the " + type + " applications" : answer.error };
+    std::string output;
+    for (const auto& detail : answer.details) {
+        if (detail.starts_with("output=") || detail.find("; output=") != std::string::npos) {
+            output = detail.substr(detail.find("output=") + 7);
+            break;
+        }
+    }
+    if (output.empty())
+        throw ClientError { "the guest named no list of the " + type + " applications" };
+    const auto file = rootfs_of(session) / output.substr(1);
+    const auto text = read_file_text(file);
+    std::error_code ignored;
+    std::filesystem::remove(file, ignored);
+    std::vector<InstalledApplication> applications;
+    for (const auto& line : split_on(text, "\n")) {
+        const auto columns = split_on(line, "\t");
+        if (columns.size() < 3)
+            continue;
+        InstalledApplication application;
+        application.bundle_identifier = columns[0];
+        application.type = type;
+        application.path = columns[1];
+        application.name = columns.size() > 2 ? columns[2] : columns[0];
+        applications.push_back(application);
+    }
+    return applications;
+}
+
 std::filesystem::path application_firmware_folder(const std::optional<std::filesystem::path>& override_folder)
 {
     if (override_folder)

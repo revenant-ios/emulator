@@ -113,6 +113,15 @@ struct InstallResult {
 
 [[nodiscard]] InstallResult install_package(const SessionRecord& session,
     const std::filesystem::path& package, std::chrono::milliseconds timeout);
+struct InstalledApplication {
+    std::string bundle_identifier;
+    std::string type;
+    std::string path;
+    std::string name;
+};
+
+[[nodiscard]] std::vector<InstalledApplication> installed_applications(const SessionRecord& session,
+    std::string_view application_type, std::chrono::milliseconds timeout);
 [[nodiscard]] std::optional<int> setup_version_of(const std::filesystem::path& rootfs);
 [[nodiscard]] GuestAnswer launch_application(const SessionRecord& session, std::string_view bundle_identifier,
     std::chrono::milliseconds timeout);
