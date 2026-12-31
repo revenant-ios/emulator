@@ -15,3 +15,10 @@ target("RevenantEmulator")
             target:add("scflags", "-Xcc", "-I" .. dir)
         end
     end)
+    after_build(function (target)
+        local resources = path.absolute(path.join(target:targetdir(), "Resources"))
+        os.mkdir(resources)
+        os.runv("xcrun", {"actool", path.absolute(path.join(os.scriptdir(), "Resources", "AppIcon.icon")), "--compile", resources,
+            "--platform", "macosx", "--minimum-deployment-target", "13.0", "--app-icon", "AppIcon",
+            "--output-partial-info-plist", path.join(resources, "partial.plist")})
+    end)

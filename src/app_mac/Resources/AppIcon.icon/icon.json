@@ -1,0 +1,165 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "display-p3:0.23922,0.48235,1.00000,1.00000",
+          "display-p3:0.04314,0.12157,0.45490,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "display-p3:0.11373,0.17255,0.34510,1.00000",
+          "display-p3:0.02745,0.03922,0.08627,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "3-front",
+      "layers": [
+        {
+          "name": "front",
+          "image-name": "front.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "display-p3:1.00000,1.00000,1.00000,1.00000",
+                  "display-p3:0.82745,0.87843,1.00000,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "display-p3:0.94118,0.95686,1.00000,1.00000",
+                  "display-p3:0.66275,0.74510,0.94118,1.00000"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "screen",
+          "image-name": "screen.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "display-p3:0.08627,0.16078,0.41961,1.00000",
+                  "display-p3:0.03922,0.07843,0.25098,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "display-p3:0.06275,0.10980,0.27451,1.00000",
+                  "display-p3:0.02353,0.03922,0.10980,1.00000"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "2-middle",
+      "layers": [
+        {
+          "name": "middle",
+          "image-name": "middle.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "display-p3:1.00000,0.78431,0.38039,1.00000",
+                  "display-p3:1.00000,0.47843,0.23922,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "display-p3:1.00000,0.74510,0.33333,1.00000",
+                  "display-p3:0.93333,0.39216,0.15686,1.00000"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.2
+      }
+    },
+    {
+      "name": "1-rear",
+      "layers": [
+        {
+          "name": "rear",
+          "image-name": "rear.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "display-p3:0.54118,0.72157,1.00000,1.00000",
+                  "display-p3:0.35294,0.54902,1.00000,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "display-p3:0.41569,0.56471,0.91765,1.00000",
+                  "display-p3:0.24706,0.38039,0.73725,1.00000"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.2
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}
