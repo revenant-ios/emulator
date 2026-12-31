@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 //
-// Identify an application package and tell whether its executable is encrypted.
+// Identify an application package, tell whether its executable is encrypted, and read the Mach-O slices it carries.
 
 #include "session_client/package.hpp"
 
@@ -12,13 +12,12 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <string>
-#include <vector>
-#include <functional>
 #include <string_view>
-#include <filesystem>
+#include <vector>
 
 namespace emulator::client {
 namespace {
@@ -28,6 +27,7 @@ namespace {
     constexpr std::uint32_t fat_magic = 0xcafebabeU;
     constexpr std::uint32_t load_encryption_info = 0x21U;
     constexpr std::uint32_t load_encryption_info_64 = 0x2cU;
+    constexpr std::uint32_t load_code_signature = 0x1dU;
 
     std::uint32_t little32(const std::vector<std::uint8_t>& bytes, std::size_t offset)
     {
@@ -41,54 +41,36 @@ namespace {
                (static_cast<std::uint32_t>(bytes[offset + 2]) << 8U) | static_cast<std::uint32_t>(bytes[offset + 3]);
     }
 
-    bool thin_encrypted(const std::vector<std::uint8_t>& bytes, std::size_t base)
+    std::optional<MachOSlice> thin_slice(const std::vector<std::uint8_t>& bytes, std::size_t base)
     {
         if (base + 28 > bytes.size())
-            return false;
+            return std::nullopt;
         const auto magic = little32(bytes, base);
         const bool is_64 = magic == macho_magic_64;
         if (magic != macho_magic_32 && !is_64)
-            return false;
+            return std::nullopt;
         const auto header_bytes = is_64 ? 32U : 28U;
+        MachOSlice slice;
+        slice.cpu_type = little32(bytes, base + 4);
+        slice.cpu_subtype = little32(bytes, base + 8);
         const auto commands = little32(bytes, base + 16);
         std::size_t offset = base + header_bytes;
         for (std::uint32_t index = 0; index < commands; ++index) {
             if (offset + 8 > bytes.size())
-                return false;
+                return std::nullopt;
             const auto command = little32(bytes, offset);
             const auto size = little32(bytes, offset + 4);
             if (size < 8 || offset + size > bytes.size())
-                return false;
-            if ((command == load_encryption_info || command == load_encryption_info_64) && size >= 20) {
-                if (little32(bytes, offset + 16) != 0)
-                    return true;
+                return std::nullopt;
+            if ((command == load_encryption_info || command == load_encryption_info_64) && size >= 20 &&
+                little32(bytes, offset + 16) != 0) {
+                slice.encrypted = true;
             }
+            if (command == load_code_signature)
+                slice.signed_code = true;
             offset += size;
         }
-        return false;
-    }
-
-    std::optional<bool> encrypted_macho(const std::vector<std::uint8_t>& bytes)
-    {
-        if (bytes.size() < 8)
-            return std::nullopt;
-        if (big32(bytes, 0) == fat_magic) {
-            const auto architectures = big32(bytes, 4);
-            bool any = false;
-            for (std::uint32_t index = 0; index < architectures; ++index) {
-                const auto entry = 8 + static_cast<std::size_t>(index) * 20;
-                if (entry + 20 > bytes.size())
-                    return std::nullopt;
-                const auto offset = big32(bytes, entry + 8);
-                if (thin_encrypted(bytes, offset))
-                    any = true;
-            }
-            return any;
-        }
-        const auto magic = little32(bytes, 0);
-        if (magic != macho_magic_32 && magic != macho_magic_64)
-            return std::nullopt;
-        return thin_encrypted(bytes, 0);
+        return slice;
     }
 
     std::optional<std::vector<std::uint8_t>> read_file_bytes(const std::filesystem::path& path)
@@ -99,16 +81,52 @@ namespace {
         return std::vector<std::uint8_t> { std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> { } };
     }
 
+    std::string trimmed(std::string value)
+    {
+        return value.substr(0, value.find_last_not_of('\n') + 1U);
+    }
+
+}
+
+std::optional<std::vector<MachOSlice>> macho_slices(const std::vector<std::uint8_t>& bytes)
+{
+    if (bytes.size() < 8)
+        return std::nullopt;
+    std::vector<MachOSlice> slices;
+    if (big32(bytes, 0) == fat_magic) {
+        const auto architectures = big32(bytes, 4);
+        for (std::uint32_t index = 0; index < architectures; ++index) {
+            const auto entry = 8 + static_cast<std::size_t>(index) * 20;
+            if (entry + 20 > bytes.size())
+                return std::nullopt;
+            const auto slice = thin_slice(bytes, big32(bytes, entry + 8));
+            if (!slice)
+                return std::nullopt;
+            slices.push_back(*slice);
+        }
+        return slices;
+    }
+    const auto slice = thin_slice(bytes, 0);
+    if (!slice)
+        return std::nullopt;
+    slices.push_back(*slice);
+    return slices;
 }
 
 bool macho_is_encrypted(const std::vector<std::uint8_t>& bytes)
 {
-    return encrypted_macho(bytes).value_or(false);
+    return macho_encryption(bytes).value_or(false);
 }
 
 std::optional<bool> macho_encryption(const std::vector<std::uint8_t>& bytes)
 {
-    return encrypted_macho(bytes);
+    const auto slices = macho_slices(bytes);
+    if (!slices)
+        return std::nullopt;
+    bool any = false;
+    for (const auto& slice : *slices)
+        any = any || slice.encrypted;
+    return any;
 }
 
 std::optional<bool> executable_is_encrypted(const std::filesystem::path& executable)
@@ -116,7 +134,41 @@ std::optional<bool> executable_is_encrypted(const std::filesystem::path& executa
     const auto bytes = read_file_bytes(executable);
     if (!bytes)
         return std::nullopt;
-    return encrypted_macho(*bytes);
+    return macho_encryption(*bytes);
+}
+
+std::optional<std::vector<MachOSlice>> executable_slices(const std::filesystem::path& executable)
+{
+    const auto bytes = read_file_bytes(executable);
+    if (!bytes)
+        return std::nullopt;
+    return macho_slices(*bytes);
+}
+
+std::string plist_value(const std::filesystem::path& plist, std::string_view key)
+{
+    const auto value = capture_output("/usr/bin/plutil", { "-extract", std::string { key }, "raw", "-o", "-", plist.string() });
+    return value ? trimmed(*value) : std::string { };
+}
+
+ApplicationInfo application_info(const std::filesystem::path& bundle)
+{
+    ApplicationInfo info;
+    const auto plist = bundle / "Info.plist";
+    info.bundle_identifier = plist_value(plist, "CFBundleIdentifier");
+    info.display_name = plist_value(plist, "CFBundleDisplayName");
+    if (info.display_name.empty())
+        info.display_name = plist_value(plist, "CFBundleName");
+    if (info.display_name.empty())
+        info.display_name = info.bundle_identifier;
+    info.version = plist_value(plist, "CFBundleShortVersionString");
+    info.minimum_os = plist_value(plist, "MinimumOSVersion");
+    info.executable_name = plist_value(plist, "CFBundleExecutable");
+    if (!info.executable_name.empty()) {
+        info.executable = bundle / info.executable_name;
+        info.slices = executable_slices(info.executable);
+    }
+    return info;
 }
 
 PackageInfo inspect_package(const std::filesystem::path& package)
@@ -125,19 +177,18 @@ PackageInfo inspect_package(const std::filesystem::path& package)
     const auto extension = package.extension().string();
     if (std::filesystem::is_directory(package) && extension == ".app") {
         info.kind = PackageKind::Application;
-        const auto plist = package / "Info.plist";
-        const auto identifier = capture_output("/usr/bin/plutil", { "-extract", "CFBundleIdentifier", "raw", "-o", "-", plist.string() });
-        const auto name = capture_output("/usr/bin/plutil", { "-extract", "CFBundleDisplayName", "raw", "-o", "-", plist.string() });
-        const auto short_name = capture_output("/usr/bin/plutil", { "-extract", "CFBundleName", "raw", "-o", "-", plist.string() });
-        const auto version = capture_output("/usr/bin/plutil", { "-extract", "CFBundleShortVersionString", "raw", "-o", "-", plist.string() });
-        const auto executable = capture_output("/usr/bin/plutil", { "-extract", "CFBundleExecutable", "raw", "-o", "-", plist.string() });
-        if (!identifier || !executable)
+        const auto application = application_info(package);
+        if (application.bundle_identifier.empty() || application.executable_name.empty())
             return info;
-        info.bundle_identifier = identifier->substr(0, identifier->find_last_not_of('\n') + 1U);
-        const auto trim = [](std::string value) { return value.substr(0, value.find_last_not_of('\n') + 1U); };
-        info.display_name = trim(name ? *name : short_name ? *short_name : info.bundle_identifier);
-        info.version = trim(version ? *version : std::string { });
-        info.encrypted = executable_is_encrypted(package / trim(*executable));
+        info.bundle_identifier = application.bundle_identifier;
+        info.display_name = application.display_name;
+        info.version = application.version;
+        if (application.slices) {
+            bool any = false;
+            for (const auto& slice : *application.slices)
+                any = any || slice.encrypted;
+            info.encrypted = any;
+        }
         return info;
     }
     if (std::filesystem::is_regular_file(package) && extension == ".ipa") {
