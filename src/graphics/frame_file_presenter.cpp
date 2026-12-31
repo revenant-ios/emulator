@@ -99,7 +99,7 @@ namespace {
         }
     }
 
-    void write_png(const std::filesystem::path& path, const DisplayFrame& frame)
+    std::vector<std::uint8_t> frame_rgb(const DisplayFrame& frame)
     {
         std::vector<std::uint8_t> rgb;
         rgb.reserve(frame.pixels.size() * 3U);
@@ -108,6 +108,12 @@ namespace {
             rgb.push_back(static_cast<std::uint8_t>((pixel >> 8U) & 0xffU));
             rgb.push_back(static_cast<std::uint8_t>(pixel & 0xffU));
         }
+        return rgb;
+    }
+
+    void write_png(const std::filesystem::path& path, const DisplayFrame& frame)
+    {
+        const auto rgb = frame_rgb(frame);
 
         png_image image { };
         image.version = PNG_IMAGE_VERSION;
@@ -127,6 +133,35 @@ namespace {
         png_image_free(&image);
     }
 
+}
+
+std::vector<std::uint8_t> encode_frame_png(const DisplayFrame& frame)
+{
+    const auto expected = static_cast<std::size_t>(frame.width) * frame.height;
+    if (frame.width == 0 || frame.height == 0 || frame.pixels.size() != expected) {
+        throw std::runtime_error { "frame pixels are not materialized for PNG output" };
+    }
+    const auto rgb = frame_rgb(frame);
+    png_image image { };
+    image.version = PNG_IMAGE_VERSION;
+    image.width = frame.width;
+    image.height = frame.height;
+    image.format = PNG_FORMAT_RGB;
+    png_alloc_size_t size = 0;
+    if (png_image_write_to_memory(&image, nullptr, &size, 0, rgb.data(), 0, nullptr) == 0) {
+        const std::string reason = image.message[0] == '\0' ? "unknown libpng error" : image.message;
+        png_image_free(&image);
+        throw std::runtime_error { "could not encode PNG frame: " + reason };
+    }
+    std::vector<std::uint8_t> encoded(size);
+    if (png_image_write_to_memory(&image, encoded.data(), &size, 0, rgb.data(), 0, nullptr) == 0) {
+        const std::string reason = image.message[0] == '\0' ? "unknown libpng error" : image.message;
+        png_image_free(&image);
+        throw std::runtime_error { "could not encode PNG frame: " + reason };
+    }
+    png_image_free(&image);
+    encoded.resize(size);
+    return encoded;
 }
 
 FrameFilePresenter::FrameFilePresenter(std::filesystem::path path)
