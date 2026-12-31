@@ -20,11 +20,59 @@ final class FirmwareRow {
     }
 }
 
+final class ReleaseList: NSView {
+    override var isFlipped: Bool { true }
+    private(set) var contentHeight: CGFloat = 0
+    private var sections: [(heading: NSTextField, rows: [ReleaseRow])] = []
+    private let headingHeight: CGFloat = 22
+    private let rowHeight: CGFloat = 34
+    private let sectionGap: CGFloat = 14
+
+    func setSections(_ groups: [(title: String, rows: [ReleaseRow])]) {
+        subviews.forEach { $0.removeFromSuperview() }
+        sections = groups.map { group in
+            let heading = NSTextField(labelWithString: group.title)
+            heading.font = .systemFont(ofSize: 13, weight: .semibold)
+            addSubview(heading)
+            group.rows.forEach { addSubview($0) }
+            return (heading, group.rows)
+        }
+        relayout()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        relayout()
+    }
+
+    private func relayout() {
+        var y: CGFloat = 12
+        for section in sections {
+            section.heading.frame = NSRect(x: 16, y: y, width: bounds.width - 32, height: headingHeight)
+            y += headingHeight + 4
+            for row in section.rows {
+                row.frame = NSRect(x: 8, y: y, width: bounds.width - 16, height: rowHeight)
+                y += rowHeight
+            }
+            y += sectionGap
+        }
+        contentHeight = y + 4
+        if abs(frame.height - contentHeight) > 0.5 {
+            frame.size.height = contentHeight
+        }
+    }
+}
+
 final class NewSessionController: NSWindowController {
+    private static let footerHeight: CGFloat = 56
+    private static let width: CGFloat = 460
+    private static let minimumHeight: CGFloat = 160
+    private static let maximumHeight: CGFloat = 560
+
     private let defaults: Defaults
     private let onStarted: (SessionInfo) -> Void
     private let scroll = NSScrollView()
-    private let list = NSStackView()
+    private let list = ReleaseList()
     private let addButton = NSButton(title: "Add Firmware…", target: nil, action: nil)
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
     private let spinner = NSProgressIndicator()
@@ -36,11 +84,10 @@ final class NewSessionController: NSWindowController {
     init(defaults: Defaults, onStarted: @escaping (SessionInfo) -> Void) {
         self.defaults = defaults
         self.onStarted = onStarted
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 520),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 300),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "New Session"
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 460, height: 520))
         super.init(window: window)
         buildInterface(in: window)
         load()
@@ -51,23 +98,17 @@ final class NewSessionController: NSWindowController {
     }
 
     private func buildInterface(in window: NSWindow) {
-        list.orientation = .vertical
-        list.alignment = .width
-        list.spacing = 6
-        list.edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 16, right: 16)
-        list.translatesAutoresizingMaskIntoConstraints = false
-        let document = NSView()
-        document.addSubview(list)
-        NSLayoutConstraint.activate([
-            list.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-            list.trailingAnchor.constraint(equalTo: document.trailingAnchor),
-            list.topAnchor.constraint(equalTo: document.topAnchor),
-            list.bottomAnchor.constraint(equalTo: document.bottomAnchor),
-        ])
-        scroll.documentView = document
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: Self.width, height: 300))
+        content.autoresizingMask = [.width, .height]
+
+        scroll.frame = NSRect(x: 0, y: Self.footerHeight, width: Self.width, height: 300 - Self.footerHeight)
+        scroll.autoresizingMask = [.width, .height]
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
-        document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor).isActive = true
+        scroll.documentView = list
+        list.frame = NSRect(x: 0, y: 0, width: Self.width, height: 0)
+        list.followWidth(of: scroll.contentView) {}
+        scroll.setAccessibilityLabel("Firmware by device")
 
         addButton.bezelStyle = .rounded
         addButton.target = self
@@ -83,19 +124,14 @@ final class NewSessionController: NSWindowController {
         statusLabel.font = .systemFont(ofSize: 12)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
-        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let footer = NSStackView(views: [spinner, statusLabel, NSView(), addButton, cancelButton])
         footer.orientation = .horizontal
         footer.alignment = .centerY
         footer.spacing = 8
-        footer.frame = NSRect(x: 0, y: 16, width: 460, height: 28)
+        footer.frame = NSRect(x: 0, y: 16, width: Self.width, height: 28)
         footer.autoresizingMask = [.width]
 
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 520))
-        content.autoresizingMask = [.width, .height]
-        scroll.frame = NSRect(x: 0, y: 56, width: 460, height: 464)
-        scroll.autoresizingMask = [.width, .height]
         content.addSubview(scroll)
         content.addSubview(footer)
         window.contentView = content
@@ -127,30 +163,31 @@ final class NewSessionController: NSWindowController {
     }
 
     private func rebuild() {
-        list.arrangedSubviews.forEach { $0.removeFromSuperview() }
         rowViews = [:]
         let grouped = Dictionary(grouping: rows, by: { $0.item.device })
+        var sections: [(title: String, rows: [ReleaseRow])] = []
         for device in grouped.keys.sorted() {
-            let heading = NSTextField(labelWithString: DeviceNames.name(for: device))
-            heading.font = .systemFont(ofSize: 13, weight: .semibold)
-            heading.setAccessibilityLabel("\(DeviceNames.name(for: device)), \(device)")
-            heading.toolTip = device
-            list.addArrangedSubview(heading)
-            list.setCustomSpacing(6, after: heading)
             let members = (grouped[device] ?? []).sorted {
                 $0.item.release.localizedStandardCompare($1.item.release) == .orderedAscending
             }
-            for row in members {
+            let views: [ReleaseRow] = members.map { row in
                 let view = ReleaseRow(row: row)
                 view.onStart = { [weak self] row in self?.start(row) }
                 rowViews[row.item.rootfs] = view
-                list.addArrangedSubview(view)
                 requestSize(of: row)
+                return view
             }
-            list.setCustomSpacing(18, after: list.arrangedSubviews.last ?? heading)
+            sections.append((DeviceNames.name(for: device), views))
         }
+        list.setSections(sections)
         statusLabel.stringValue = rows.isEmpty ? "No firmware is added yet." : ""
+        resizeToContent()
         updateButtons()
+    }
+
+    private func resizeToContent() {
+        let height = min(max(list.contentHeight + Self.footerHeight, Self.minimumHeight), Self.maximumHeight)
+        window?.setContentSize(NSSize(width: Self.width, height: height))
     }
 
     private func updateButtons() {
@@ -285,7 +322,6 @@ final class ReleaseRow: NSView {
         size.alignment = .right
         mark.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
         [title, mark, state, size].forEach { addSubview($0) }
-        heightAnchor.constraint(equalToConstant: 34).isActive = true
         update(row: row)
     }
 
