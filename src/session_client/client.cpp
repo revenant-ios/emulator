@@ -760,6 +760,8 @@ const std::vector<DeviceName>& known_device_names()
         { "iPhone2,1", "iPhone 3GS", "iPhone" },
         { "iPhone3,1", "iPhone 4", "iPhone" },
         { "iPhone4,1", "iPhone 4S", "iPhone" },
+        { "iPhone5,1", "iPhone 5", "iPhone" },
+        { "iPhone6,1", "iPhone 5s", "iPhone" },
         { "iPod1,1", "iPod touch (1st generation)", "iPod touch" },
         { "iPod2,1", "iPod touch (2nd generation)", "iPod touch" },
         { "iPod4,1", "iPod touch (4th generation)", "iPod touch" },

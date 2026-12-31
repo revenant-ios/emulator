@@ -32,6 +32,7 @@ int main()
     CHECK(device_display_name("iPhone4,1") == "iPhone 4S");
     CHECK(device_display_name("iPhone3,1") == "iPhone 4");
     CHECK(device_display_name("iPad2,1") == "iPad 2");
+    CHECK(device_display_name("iPhone5,1") == "iPhone 5");
     CHECK(device_display_name("iPhone9,9") == "iPhone9,9");
 
     std::set<std::string> identifiers;
