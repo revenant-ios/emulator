@@ -8,6 +8,7 @@
 #include "session_protocol/base64.hpp"
 #include "session_protocol/json.hpp"
 #include "session_protocol/session_registry.hpp"
+#include "session_protocol/settle.hpp"
 
 #include <sys/stat.h>
 
@@ -412,6 +413,8 @@ private:
     void handle_child_line(const std::string& line)
     {
         log_line(line);
+        if (line.starts_with(protocol::springboard_started_line))
+            springboard_started_ = true;
         if (!announced_ && line.starts_with("[control] ready")) {
             protocol::announce_session(options_.sessions_folder, record_);
             announced_ = true;
@@ -601,7 +604,7 @@ private:
             settle_->identity = identity;
             settle_->last_change_ms = now_ms();
         }
-        if (settle_->identity && now_ms() - settle_->last_change_ms >= settle_quiet_ms) {
+        if (protocol::settle_is_stable(springboard_started_, settle_->identity.has_value(), now_ms() - settle_->last_change_ms, settle_quiet_ms)) {
             const auto marker = "[transition] internal-stable id=" + settle_->id;
             broadcast_record(marker, settle_->client);
             settle_.reset();
@@ -758,6 +761,7 @@ private:
     std::deque<std::string> recent_;
     std::optional<Settle> settle_;
     std::uint64_t settle_count_ { 0 };
+    bool springboard_started_ { false };
     std::int64_t quit_requested_ms_ { 0 };
     std::uint64_t frame_sequence_ { 0 };
     std::pair<std::uint32_t, std::uint32_t> frame_dimensions_ { 0, 0 };
