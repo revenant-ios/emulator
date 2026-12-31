@@ -11,6 +11,9 @@ final class ScreenView: NSView {
     var selected = false {
         didSet { needsDisplay = true }
     }
+    var dropTarget = false {
+        didSet { needsDisplay = true }
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         let path = NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10)
@@ -22,7 +25,7 @@ final class ScreenView: NSView {
             image.draw(in: bounds)
             NSGraphicsContext.restoreGraphicsState()
         }
-        if selected {
+        if selected || dropTarget {
             let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 10, yRadius: 10)
             NSColor.controlAccentColor.setStroke()
             ring.lineWidth = 3
@@ -36,6 +39,40 @@ final class SessionCollectionView: NSCollectionView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         menuProvider?(event)
+    }
+
+    var targetChanged: ((IndexPath?) -> Void)?
+    var performDrop: ((IndexPath, [URL]) -> Void)?
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        update(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        update(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        targetChanged?(nil)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        targetChanged?(nil)
+        let urls = PackageDrop.fileURLs(sender.draggingPasteboard)
+        guard !urls.isEmpty, let index = target(sender) else { return false }
+        performDrop?(index, urls)
+        return true
+    }
+
+    private func update(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let index = target(sender)
+        targetChanged?(index)
+        return index == nil ? [] : .copy
+    }
+
+    private func target(_ sender: NSDraggingInfo) -> IndexPath? {
+        guard !PackageDrop.fileURLs(sender.draggingPasteboard).isEmpty else { return nil }
+        return indexPathForItem(at: convert(sender.draggingLocation, from: nil))
     }
 }
 
@@ -96,6 +133,10 @@ final class SessionItem: NSCollectionViewItem {
 
     override var isSelected: Bool {
         didSet { screen.selected = isSelected }
+    }
+
+    func setDropTarget(_ on: Bool) {
+        screen.dropTarget = on
     }
 
     override func mouseDown(with event: NSEvent) {

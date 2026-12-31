@@ -48,6 +48,9 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         collection.backgroundColors = [.clear]
         collection.register(SessionItem.self, forItemWithIdentifier: SessionItem.identifier)
         collection.menuProvider = { [weak self] _ in self?.contextMenu() }
+        collection.registerForDraggedTypes(PackageDrop.pasteboardTypes)
+        collection.targetChanged = { [weak self] index in self?.highlightDropTarget(index) }
+        collection.performDrop = { [weak self] index, urls in self?.dropPackages(urls, at: index) }
         collection.setAccessibilityLabel("Sessions")
 
         scroll.documentView = collection
@@ -193,6 +196,18 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
     @objc func openSelectedSession(_ sender: Any?) {
         guard let session = selectedSession else { return }
         open(session)
+    }
+
+    private func highlightDropTarget(_ index: IndexPath?) {
+        for item in 0..<sessions.count {
+            let path = IndexPath(item: item, section: 0)
+            (collection.item(at: path) as? SessionItem)?.setDropTarget(path == index)
+        }
+    }
+
+    private func dropPackages(_ urls: [URL], at index: IndexPath) {
+        guard sessions.indices.contains(index.item) else { return }
+        PackageDrop.handle(urls, into: sessions[index.item], in: window)
     }
 
     private func contextMenu() -> NSMenu? {

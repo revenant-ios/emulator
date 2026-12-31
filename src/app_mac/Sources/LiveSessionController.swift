@@ -48,6 +48,11 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
             self?.touch(phase, x, y)
         }
         frameView.setAccessibilityLabel("Session screen")
+        frameView.registerForDraggedTypes(PackageDrop.pasteboardTypes)
+        frameView.onDrop = { [weak self] urls in
+            guard let self else { return }
+            PackageDrop.handle(urls, into: self.session, in: self.window)
+        }
         statusLabel.alignment = .center
         statusLabel.isHidden = true
         statusLabel.setAccessibilityLabel("Session status")

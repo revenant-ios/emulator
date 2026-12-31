@@ -10,6 +10,10 @@ final class FrameView: NSView {
     }
     var touchSize = CGSize(width: 320, height: 480)
     var onTouch: ((String, CGFloat, CGFloat) -> Void)?
+    var onDrop: (([URL]) -> Void)?
+    private var dropHighlight = false {
+        didSet { needsDisplay = true }
+    }
     private var dragging = false
     private var lastPoint = CGPoint.zero
 
@@ -29,6 +33,33 @@ final class FrameView: NSView {
         NSColor.black.setFill()
         bounds.fill()
         image?.draw(in: imageRect)
+        if dropHighlight {
+            let ring = NSBezierPath(rect: bounds.insetBy(dx: 2, dy: 2))
+            NSColor.controlAccentColor.setStroke()
+            ring.lineWidth = 4
+            ring.stroke()
+        }
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        dropHighlight = !PackageDrop.fileURLs(sender.draggingPasteboard).isEmpty
+        return dropHighlight ? .copy : []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        draggingEntered(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        dropHighlight = false
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        dropHighlight = false
+        let urls = PackageDrop.fileURLs(sender.draggingPasteboard)
+        guard !urls.isEmpty else { return false }
+        onDrop?(urls)
+        return true
     }
 
     private func touchPoint(for event: NSEvent, clamped: Bool) -> CGPoint? {
