@@ -8,12 +8,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var defaults: Defaults?
     private var sessionList: SessionListController?
     private var settings: SettingsController?
+    private var instanceLock: Int32 = -1
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
             let defaults = try Defaults(Client.object("defaults"))
+            guard try acquireInstanceLock(defaults) else {
+                forwardActivation()
+                NSApp.terminate(nil)
+                return
+            }
             self.defaults = defaults
             NSApp.mainMenu = buildMenu()
+            DistributedNotificationCenter.default().addObserver(forName: AppDelegate.activationNotice, object: nil, queue: .main) { [weak self] _ in
+                self?.bringForward()
+            }
             let list = SessionListController(defaults: defaults)
             sessionList = list
             list.showWindow(nil)
@@ -24,20 +33,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private static let activationNotice = Notification.Name(bundleIdentifier + ".activate")
+
+    private static var bundleIdentifier: String {
+        Bundle.main.bundleIdentifier ?? "RevenantEmulator"
+    }
+
+    private func acquireInstanceLock(_ defaults: Defaults) throws -> Bool {
+        let folder = URL(fileURLWithPath: defaults.applicationFirmwareFolder).deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let descriptor = open(folder.appendingPathComponent("instance.lock").path, O_CREAT | O_RDWR, 0o600)
+        guard descriptor >= 0 else {
+            throw ClientError(message: "The app could not open its instance lock.")
+        }
+        if flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
+            let reason = errno
+            close(descriptor)
+            guard reason == EWOULDBLOCK else {
+                throw ClientError(message: "The app could not take its instance lock.")
+            }
+            return false
+        }
+        instanceLock = descriptor
+        return true
+    }
+
+    private func forwardActivation() {
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            .filter { $0 != NSRunningApplication.current }
+        others.forEach { $0.activate(options: [.activateAllWindows]) }
+        DistributedNotificationCenter.default().postNotificationName(AppDelegate.activationNotice, object: nil, userInfo: nil, deliverImmediately: true)
+    }
+
+    private func bringForward() {
+        NSApp.activate(ignoringOtherApps: true)
+        sessionList?.window?.makeKeyAndOrderFront(nil)
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
 
     @objc func newSession(_ sender: Any?) {
         sessionList?.newSession(sender)
-    }
-
-    @objc func openSession(_ sender: Any?) {
-        sessionList?.openSelectedSession(sender)
-    }
-
-    @objc func stopSession(_ sender: Any?) {
-        sessionList?.stopSelectedSession(sender)
     }
 
     @objc func showSettings(_ sender: Any?) {
@@ -59,8 +97,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let file = NSMenu(title: "File")
         file.addItem(withTitle: "New Session...", action: #selector(newSession(_:)), keyEquivalent: "n").target = self
-        file.addItem(withTitle: "Open Session", action: #selector(openSession(_:)), keyEquivalent: "o").target = self
-        file.addItem(withTitle: "Stop Session...", action: #selector(stopSession(_:)), keyEquivalent: "").target = self
         file.addItem(NSMenuItem.separator())
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         menu.addItem(submenu: file, title: "File")
