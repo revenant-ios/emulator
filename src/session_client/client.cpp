@@ -43,6 +43,9 @@ namespace {
 
     constexpr std::size_t maximum_events = 4096;
     constexpr std::string_view application_name = "Revenant Emulator";
+    constexpr std::string_view guest_install_folder = "private/var/revenant/install";
+    constexpr std::string_view guest_installer = "private/var/revenant/libexec/revenant-installer";
+    constexpr std::string_view guest_installd_log = "private/var/mobile/Library/Logs/MobileInstallation/mobile_installation.log.0";
 
     std::string read_file_text(const std::filesystem::path& path)
     {
@@ -61,6 +64,26 @@ namespace {
         char text[9];
         std::snprintf(text, sizeof(text), "%08x", value);
         return text;
+    }
+
+    void place_guest_installer(const std::filesystem::path& rootfs, const std::filesystem::path& program)
+    {
+        const auto installed = rootfs / std::string { guest_installer };
+        std::filesystem::create_directories(installed.parent_path());
+        std::filesystem::copy_file(program, installed, std::filesystem::copy_options::overwrite_existing);
+        std::filesystem::permissions(installed, std::filesystem::perms::owner_all | std::filesystem::perms::group_read |
+            std::filesystem::perms::group_exec | std::filesystem::perms::others_read | std::filesystem::perms::others_exec);
+        std::filesystem::create_directories(rootfs / std::string { guest_install_folder } / "requests");
+        std::filesystem::create_directories(rootfs / std::string { guest_install_folder } / "staging");
+        const auto line = "bsexec .. /" + std::string { guest_installer } + "\n";
+        const auto conf = rootfs / "private/etc/launchd.conf";
+        auto text = read_file_text(conf);
+        if (text.find(line) == std::string::npos) {
+            if (!text.empty() && text.back() != '\n')
+                text += '\n';
+            std::ofstream output { conf, std::ios::binary | std::ios::trunc };
+            output << text << line;
+        }
     }
 
     std::filesystem::path home_folder()
@@ -554,7 +577,7 @@ std::optional<SessionRecord> find_session(const std::filesystem::path& folder, s
 
 std::vector<std::string> boot_arguments(EmulatorDialect dialect, const std::filesystem::path& rootfs,
     const std::string& device, const std::filesystem::path& cache_folder, const std::string& graphics,
-    const std::string& network, int time_dilation);
+    const std::string& network, int time_dilation, const std::string& kernel_arguments);
 
 LaunchResult launch_session(const LaunchOptions& options)
 {
@@ -571,6 +594,9 @@ LaunchResult launch_session(const LaunchOptions& options)
     const auto rootfs = result.run_folder / "rootfs";
     if (::clonefile(options.firmware_rootfs.c_str(), rootfs.c_str(), 0) != 0)
         throw ClientError { "cannot clone " + options.firmware_rootfs.string() + " to " + rootfs.string() + ": " + errno_text() };
+    const auto installer = options.installer_program.empty() ? bundled_installer_program() : options.installer_program;
+    if (std::filesystem::is_regular_file(installer))
+        place_guest_installer(rootfs, installer);
     std::filesystem::create_directories(options.cache_folder);
     result.log_file = result.run_folder / "emulator.log";
 
@@ -592,7 +618,7 @@ LaunchResult launch_session(const LaunchOptions& options)
     arguments.push_back("--");
     arguments.push_back("boot");
     const auto boot = boot_arguments(options.dialect, rootfs, options.device, options.cache_folder,
-        options.graphics, options.network, options.time_dilation);
+        options.graphics, options.network, options.time_dilation, options.boot_arguments);
     arguments.insert(arguments.end(), boot.begin(), boot.end());
     std::vector<char*> argv;
     for (auto& argument : arguments)
@@ -632,7 +658,7 @@ std::string_view dialect_name(EmulatorDialect dialect)
 
 std::vector<std::string> boot_arguments(EmulatorDialect dialect, const std::filesystem::path& rootfs,
     const std::string& device, const std::filesystem::path& cache_folder, const std::string& graphics,
-    const std::string& network, int time_dilation)
+    const std::string& network, int time_dilation, const std::string& kernel_arguments)
 {
     std::vector<std::string> arguments {
         "boot", "--rootfs", rootfs.string(),
@@ -645,6 +671,8 @@ std::vector<std::string> boot_arguments(EmulatorDialect dialect, const std::file
     } else {
         arguments.insert(arguments.end(), { "--time-scale", std::to_string(time_dilation) });
     }
+    if (!kernel_arguments.empty())
+        arguments.insert(arguments.end(), { "--boot-args", kernel_arguments });
     return arguments;
 }
 
@@ -681,6 +709,118 @@ void stop_session(const SessionRecord& record, std::chrono::milliseconds timeout
         std::this_thread::sleep_for(std::chrono::milliseconds { 100 });
     }
     throw ClientError { "session " + record.id + " did not exit within " + std::to_string(timeout.count()) + " ms" };
+}
+
+namespace {
+
+    std::uintmax_t size_or_zero(const std::filesystem::path& path)
+    {
+        std::error_code error;
+        const auto size = std::filesystem::file_size(path, error);
+        return error ? 0 : size;
+    }
+
+    std::vector<std::string> installd_errors_since(const std::filesystem::path& log, std::uintmax_t offset)
+    {
+        std::vector<std::string> lines;
+        std::ifstream input { log, std::ios::binary };
+        if (!input)
+            return lines;
+        input.seekg(static_cast<std::streamoff>(offset));
+        std::string line;
+        while (std::getline(input, line)) {
+            if (line.find("<err>") != std::string::npos)
+                lines.push_back(line);
+        }
+        return lines;
+    }
+
+    std::map<std::string, std::string> result_fields(const std::string& text)
+    {
+        std::map<std::string, std::string> fields;
+        std::istringstream lines { text };
+        std::string line;
+        while (std::getline(lines, line)) {
+            const auto separator = line.find('=');
+            if (separator != std::string::npos)
+                fields[line.substr(0, separator)] = line.substr(separator + 1);
+        }
+        return fields;
+    }
+
+}
+
+InstallResult install_package(const SessionRecord& session, const std::filesystem::path& package,
+    std::chrono::milliseconds timeout)
+{
+    InstallResult result;
+    result.package = inspect_package(package);
+    if (result.package.kind == PackageKind::Unknown)
+        throw ClientError { "not an IPA, DEB or application folder: " + package.string() };
+    if (result.package.encrypted && *result.package.encrypted)
+        throw ClientError { result.package.display_name + " is an App Store app: its executable is encrypted with "
+            "FairPlay, and it cannot run on the emulator. Use a decrypted copy of the app." };
+    if (session.run_folder.empty())
+        throw ClientError { "session " + session.id + " does not name its run folder, so it cannot take an install" };
+
+    const auto rootfs = std::filesystem::path { session.run_folder } / "rootfs";
+    const auto install_folder = rootfs / std::string { guest_install_folder };
+    if (!std::filesystem::is_directory(install_folder))
+        throw ClientError { "session " + session.id + " has no guest installer: " + install_folder.string() + " is missing" };
+    const auto requests = install_folder / "requests";
+    const auto token = random_token();
+    const auto staged_folder = install_folder / "staging" / token;
+    const auto source = package.filename().empty() ? package.parent_path() : package;
+    const auto name = source.filename().string();
+    const auto staged = staged_folder / name;
+    const auto request = requests / (token + ".request");
+    const auto results = requests / (token + ".result");
+    const auto installd_log = rootfs / std::string { guest_installd_log };
+    const auto installd_offset = size_or_zero(installd_log);
+
+    std::filesystem::create_directories(staged_folder);
+    if (std::filesystem::is_directory(source)) {
+        std::filesystem::copy(source, staged,
+            std::filesystem::copy_options::recursive | std::filesystem::copy_options::copy_symlinks);
+    } else {
+        std::filesystem::copy_file(source, staged);
+    }
+
+    const std::string kind = result.package.kind == PackageKind::Deb ? "deb"
+        : result.package.kind == PackageKind::Ipa ? "ipa" : "app";
+    const auto guest_path = "/" + std::string { guest_install_folder } + "/staging/" + token + "/" + name;
+    const auto temporary = requests / (token + ".request.tmp");
+    {
+        std::ofstream output { temporary, std::ios::binary | std::ios::trunc };
+        output << "kind=" << kind << "\npath=" << guest_path << "\n";
+    }
+    std::filesystem::rename(temporary, request);
+
+    const auto deadline = Clock::now() + timeout;
+    while (!std::filesystem::exists(results)) {
+        if (Clock::now() >= deadline) {
+            throw ClientError { "the installer of session " + session.id + " did not answer within " +
+                std::to_string(timeout.count()) + " ms; its request is " + request.string() };
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds { 200 });
+    }
+
+    const auto fields = result_fields(read_file_text(results));
+    const auto field = [&fields](const std::string& key) {
+        const auto found = fields.find(key);
+        return found == fields.end() ? std::string { } : found->second;
+    };
+    result.status = field("status");
+    result.installed = result.status == "installed";
+    result.error = field("error");
+    result.detail = field("detail");
+    result.installd_errors = installd_errors_since(installd_log, installd_offset);
+
+    std::error_code ignored;
+    std::filesystem::remove_all(staged_folder, ignored);
+    std::filesystem::remove(request, ignored);
+    std::filesystem::remove(results, ignored);
+    return result;
 }
 
 std::filesystem::path application_firmware_folder(const std::optional<std::filesystem::path>& override_folder)
@@ -890,6 +1030,11 @@ std::filesystem::path bundled_emulator_program()
 std::filesystem::path bundled_supervisor_program()
 {
     return executable_folder() / "revenant-session";
+}
+
+std::filesystem::path bundled_installer_program()
+{
+    return executable_folder() / "revenant-installer";
 }
 
 }

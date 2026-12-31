@@ -18,6 +18,7 @@
 
 #include <sys/types.h>
 
+#include "session_client/package.hpp"
 #include "session_protocol/json.hpp"
 #include "session_protocol/session_record.hpp"
 
@@ -77,6 +78,8 @@ struct LaunchOptions {
     int time_dilation { 1 };
     std::string network { "host" };
     std::string graphics { "software" };
+    std::string boot_arguments;
+    std::filesystem::path installer_program;
 };
 
 struct LaunchResult {
@@ -89,6 +92,18 @@ struct LaunchResult {
 [[nodiscard]] SessionRecord wait_for_announcement(const std::filesystem::path& sessions_folder,
     pid_t pid, std::chrono::milliseconds timeout);
 void stop_session(const SessionRecord& record, std::chrono::milliseconds timeout);
+
+struct InstallResult {
+    PackageInfo package;
+    bool installed { false };
+    std::string status;
+    std::string error;
+    std::string detail;
+    std::vector<std::string> installd_errors;
+};
+
+[[nodiscard]] InstallResult install_package(const SessionRecord& session,
+    const std::filesystem::path& package, std::chrono::milliseconds timeout);
 
 enum class FirmwareState { NotDownloaded, Downloading, Installed, Failed };
 
@@ -138,5 +153,6 @@ void save_settings(const std::filesystem::path& file, const Settings& settings);
 [[nodiscard]] std::filesystem::path executable_folder();
 [[nodiscard]] std::filesystem::path bundled_emulator_program();
 [[nodiscard]] std::filesystem::path bundled_supervisor_program();
+[[nodiscard]] std::filesystem::path bundled_installer_program();
 
 }

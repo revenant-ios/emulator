@@ -62,6 +62,7 @@ const std::vector<std::string> value_options {
     "--session", "--sessions-folder", "--timeout", "--count", "--hold-ms", "--duration-ms", "--steps",
     "--label", "--device", "--firmware", "--rootfs", "--time-dilation", "--network", "--graphics",
     "--cache-folder", "--application-folder", "--emulator", "--dialect", "--firmware-folder", "--for", "--timeout-ms",
+    "--boot-args",
 };
 
 Arguments parse_arguments(int argc, char** argv, int first)
@@ -236,6 +237,7 @@ int command_start(const Arguments& arguments)
         ? std::filesystem::path { *arguments.option("--cache-folder") }
         : settings.cache_folder;
     options.label = arguments.option("--label").value_or("");
+    options.boot_arguments = arguments.option("--boot-args").value_or("");
     options.time_dilation = arguments.option("--time-dilation") ? std::stoi(*arguments.option("--time-dilation")) : settings.time_dilation;
     options.network = arguments.option("--network").value_or(settings.network);
     options.graphics = arguments.option("--graphics").value_or(settings.graphics);
@@ -356,15 +358,33 @@ int command_inspect(const Arguments& arguments)
 
 int command_install(const Arguments& arguments)
 {
-    const auto info = package_argument(arguments);
-    if (info.encrypted && *info.encrypted) {
-        std::cerr << "error: " << info.display_name << " is an App Store app: its executable is encrypted with "
-                  << "FairPlay, and it cannot run on the emulator. Use a decrypted copy of the app.\n";
-        return exit_failed;
+    if (arguments.positional.size() != 1)
+        throw UsageError { "install takes one package: an .ipa file, a .deb file or an .app folder" };
+    const auto record = select_session(arguments);
+    const auto result = emulator::client::install_package(record, arguments.positional.front(), timeout_of(arguments, 600));
+    if (arguments.flag("--json")) {
+        auto object = JsonValue::object();
+        object["installed"] = result.installed;
+        object["status"] = result.status;
+        object["bundle_identifier"] = result.package.bundle_identifier;
+        object["error"] = result.error;
+        object["detail"] = result.detail;
+        auto errors = JsonValue::array();
+        for (const auto& line : result.installd_errors)
+            errors.push_back(line);
+        object["installd"] = errors;
+        print_json(object);
+        return result.installed ? exit_ok : exit_failed;
     }
-    select_session(arguments);
-    std::cerr << "error: installing into a running session is not available yet: the control protocol "
-                 "cannot run the guest's installer (installd), and the emulator has no command for it\n";
+    if (result.installed) {
+        std::cout << "installed " << result.package.bundle_identifier << '\n';
+        return exit_ok;
+    }
+    std::cerr << "error: " << (result.error.empty() ? "the installation failed" : result.error) << '\n';
+    if (!result.detail.empty())
+        std::cerr << "detail: " << result.detail << '\n';
+    for (const auto& line : result.installd_errors)
+        std::cerr << "installd: " << line << '\n';
     return exit_failed;
 }
 
@@ -431,7 +451,7 @@ void usage()
         "  list [--json]\n"
         "  start (--firmware DEVICE/RELEASE | --rootfs PATH) [--device ID] [--label TEXT]\n"
         "        [--time-dilation 1..16] [--network host|isolated|loopback] [--graphics software|vulkan|auto]\n"
-        "        [--cache-folder DIR] [--timeout SECONDS] [--json]\n"
+        "        [--cache-folder DIR] [--boot-args ARGUMENTS] [--timeout SECONDS] [--json]\n"
         "  stop [--session SEL] [--timeout SECONDS]\n"
         "  screenshot [--session SEL] PATH\n"
         "  status | home | lock [--hold-ms N] | unlock | volume-up | volume-down [--session SEL]\n"
@@ -442,7 +462,7 @@ void usage()
         "  settle [--timeout SECONDS]\n"
         "  devices [--json]\n"
         "  inspect PACKAGE [--json]   an .ipa, .deb or .app: kind, identifier, version, encryption\n"
-        "  install PACKAGE [--session SEL]   refused with the reason until the guest installer is reachable\n"
+        "  install PACKAGE [--session SEL] [--timeout SECONDS]   copies it into the session and waits for the system's installer\n"
         "  firmware list [--json]\n"
         "  mcp                      serve the operations to an agent over stdio (JSON-RPC)\n"
         "  every command takes --session SEL (id, pid or label; optional when one session runs),\n"
