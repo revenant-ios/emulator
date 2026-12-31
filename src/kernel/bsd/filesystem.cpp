@@ -1638,7 +1638,14 @@ void CompatibilityKernel::dispatch_bsd_filesystem(
         constexpr std::uint32_t fsopt_nofollow = 0x00000001U;
         constexpr std::uint32_t fsopt_noinmemupdate = 0x00000002U;
         constexpr std::size_t hfs_average_name_size = 22;
-        if ((registers[7] & ~(fsopt_nofollow | fsopt_noinmemupdate)) != 0U) {
+        constexpr std::uint32_t eighth_argument_offset = 28U;
+        const auto options =
+            memory_.read32(registers[13] + eighth_argument_offset);
+        if (!options) {
+            bsd_error(cpu, bsd_support::bad_address);
+            return;
+        }
+        if ((*options & ~(fsopt_nofollow | fsopt_noinmemupdate)) != 0U) {
             bsd_error(cpu, bsd_support::invalid_argument);
             return;
         }

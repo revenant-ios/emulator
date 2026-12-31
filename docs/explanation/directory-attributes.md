@@ -16,6 +16,9 @@ XNU `xnu-2050.18.24` (`apple-oss-distributions/xnu`): `bsd/vfs/vfs_syscalls.c`, 
   (`hfs_attrlist.c` 126–135, `hfs_vnop_readdirattr`). The authorization check is at `vfs_syscalls.c` 7257.
 - Options. Only `FSOPT_NOFOLLOW` (0x1) and `FSOPT_NOINMEMUPDATE` (0x2) are accepted; any other bit is `EINVAL`
   (`hfs_attrlist.c` 126; `attr.h` 46–50). `FSOPT_PACK_INVAL_ATTRS` (0x8) is refused on this path.
+  They are the eighth argument. libSystem's stub loads only the first seven into `r0` to `r6` and leaves the eighth on the
+  caller's stack, 28 bytes above the stack pointer after the stub has pushed four registers, and the kernel reads it there. An
+  iPhone 4S with iOS 6.1.3 refuses 0x80 and 0x100 with `EINVAL`.
 - `.` and `..` are not returned (`hfs_attrlist.c` 78, the header comment of `hfs_vnop_readdirattr`).
 - `count` of 0, or a buffer of 0 bytes, is `EINVAL` (`hfs_attrlist.c` 126, `maxcount <= 0`).
 - The batch size. A call packs at most `buffer / (fixed block + 22)` entries, where the fixed block is the 4-byte length plus
