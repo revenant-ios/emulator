@@ -14,5 +14,7 @@ namespace emulator {
 
 [[nodiscard]] std::string read_darwin_build_version(
     const std::filesystem::path& rootfs);
+[[nodiscard]] std::string read_darwin_product_version(
+    const std::filesystem::path& rootfs);
 
 }

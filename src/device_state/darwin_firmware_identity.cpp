@@ -5,7 +5,7 @@
 // Read firmware metadata used to identify the guest Darwin
 // environment.
 
-#include "darwin_firmware_identity.hpp"
+#include "device_state/darwin_firmware_identity.hpp"
 
 #include <fstream>
 #include <iterator>
@@ -51,6 +51,7 @@ namespace {
 
     struct SystemVersion {
         std::string build_version;
+        std::string product_version;
     };
 
     SystemVersion read_system_version(const std::filesystem::path& rootfs)
@@ -79,6 +80,7 @@ namespace {
                                  static_cast<std::size_t>(length) };
             };
             result.build_version = read_string("ProductBuildVersion");
+            result.product_version = read_string("ProductVersion");
         }
         if (parsed != nullptr)
             plist_free(parsed);
@@ -86,6 +88,10 @@ namespace {
         if (result.build_version.empty()) {
             result.build_version =
                 xml_string(bytes, "ProductBuildVersion").value_or("");
+        }
+        if (result.product_version.empty()) {
+            result.product_version =
+                xml_string(bytes, "ProductVersion").value_or("");
         }
         return result;
     }
@@ -95,6 +101,11 @@ namespace {
 std::string read_darwin_build_version(const std::filesystem::path& rootfs)
 {
     return read_system_version(rootfs).build_version;
+}
+
+std::string read_darwin_product_version(const std::filesystem::path& rootfs)
+{
+    return read_system_version(rootfs).product_version;
 }
 
 }
