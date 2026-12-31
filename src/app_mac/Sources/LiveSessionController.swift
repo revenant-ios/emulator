@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 enum LiveEvent {
     case frame(NSImage)
     case record(String)
-    case ended(String?)
+    case ended(Error?)
 }
 
 final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
@@ -101,7 +101,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                 }
             } catch {
                 DispatchQueue.main.async {
-                    self.end(error.localizedDescription)
+                    self.end(error)
                 }
             }
         }
@@ -134,7 +134,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                 reply = try Client.call("next_event", ["connection": connection, "timeout_ms": 200])
             } catch {
                 if !Thread.current.isCancelled {
-                    deliver(.ended(error.localizedDescription))
+                    deliver(.ended(error))
                 }
                 return
             }
@@ -173,14 +173,14 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         }
     }
 
-    private func end(_ reason: String?) {
+    private func end(_ reason: Error?) {
         guard !ended else { return }
         ended = true
         reader?.cancel()
         reader = nil
         statusLabel.stringValue = "The session has ended"
         if let reason {
-            window?.subtitle = reason
+            Problem.present(reason, in: window)
         }
         if let connection {
             self.connection = nil
@@ -195,7 +195,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                 _ = try Client.object("close", ["connection": connection])
             } catch {
                 DispatchQueue.main.async {
-                    self.window?.subtitle = error.localizedDescription
+                    Problem.present(error, in: self.window)
                 }
             }
         }
@@ -221,7 +221,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                 _ = try Client.object("request", ["connection": connection, "command": command])
             } catch {
                 DispatchQueue.main.async {
-                    self.window?.subtitle = error.localizedDescription
+                    Problem.present(error, in: self.window)
                 }
             }
         }
@@ -230,7 +230,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
     private func run(_ operation: String) {
         execute(operation) { [weak self] result in
             if case .failure(let error) = result {
-                self?.window?.subtitle = error.localizedDescription
+                Problem.present(error, in: self?.window)
             }
         }
     }
@@ -260,7 +260,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                 }
             } catch {
                 DispatchQueue.main.async {
-                    self.window?.subtitle = error.localizedDescription
+                    Problem.present(error, in: self.window)
                 }
             }
         }
@@ -290,7 +290,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                 try FileManager.default.moveItem(at: temporary, to: destination)
             } catch {
                 DispatchQueue.main.async {
-                    self.window?.subtitle = error.localizedDescription
+                    Problem.present(error, in: self.window)
                 }
             }
         }

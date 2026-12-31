@@ -41,7 +41,7 @@ final class LogController: NSWindowController, NSWindowDelegate {
             case .success(let reply):
                 reply.strings("records").forEach { self?.append($0) }
             case .failure(let error):
-                self?.append("error: \(error.localizedDescription)")
+                self?.append("Could not read the log: \(Problem(error).title)")
             }
         }
     }

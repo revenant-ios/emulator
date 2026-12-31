@@ -68,7 +68,7 @@ final class ProcessesController: NSWindowController, NSTableViewDataSource, NSTa
                 self.statusLabel.stringValue = "\(self.lines.count) processes"
             case .failure(let error):
                 self.lines = []
-                self.statusLabel.stringValue = error.localizedDescription
+                self.statusLabel.stringValue = Problem(error).title
             }
             self.table.reloadData()
         }
