@@ -111,6 +111,15 @@ struct Firmware {
 
 [[nodiscard]] std::vector<std::string> list_devices(const std::filesystem::path& emulator_program);
 
+struct DeviceName {
+    std::string identifier;
+    std::string name;
+    std::string family;
+};
+
+[[nodiscard]] const std::vector<DeviceName>& known_device_names();
+[[nodiscard]] std::string device_display_name(std::string_view identifier);
+
 struct Settings {
     EmulatorDialect dialect { EmulatorDialect::Revenant };
     int time_dilation { 1 };

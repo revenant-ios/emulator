@@ -63,6 +63,7 @@ JsonValue firmware_json(const emulator::client::Firmware& firmware)
 {
     auto entry = JsonValue::object();
     entry["device"] = firmware.device;
+    entry["device_name"] = emulator::client::device_display_name(firmware.device);
     entry["release"] = firmware.release;
     entry["build"] = firmware.build;
     entry["state"] = firmware.state == emulator::client::FirmwareState::Installed ? "installed" : "other";
@@ -92,6 +93,17 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
         auto array = JsonValue::array();
         for (const auto& device : emulator::client::list_devices(emulator::client::bundled_emulator_program()))
             array.push_back(device);
+        return array;
+    }
+    if (function == "device_names") {
+        auto array = JsonValue::array();
+        for (const auto& device : emulator::client::known_device_names()) {
+            auto entry = JsonValue::object();
+            entry["identifier"] = device.identifier;
+            entry["name"] = device.name;
+            entry["family"] = device.family;
+            array.push_back(entry);
+        }
         return array;
     }
     if (function == "defaults") {

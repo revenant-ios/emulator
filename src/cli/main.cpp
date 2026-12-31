@@ -297,6 +297,25 @@ int command_log(const Arguments& arguments)
     return exit_ok;
 }
 
+int command_devices(const Arguments& arguments)
+{
+    if (arguments.flag("--json")) {
+        auto array = JsonValue::array();
+        for (const auto& device : emulator::client::known_device_names()) {
+            auto entry = JsonValue::object();
+            entry["identifier"] = device.identifier;
+            entry["name"] = device.name;
+            entry["family"] = device.family;
+            array.push_back(entry);
+        }
+        print_json(array);
+        return exit_ok;
+    }
+    for (const auto& device : emulator::client::known_device_names())
+        std::cout << device.identifier << '\t' << device.name << '\n';
+    return exit_ok;
+}
+
 int command_firmware(const Arguments& arguments)
 {
     const auto firmware = emulator::client::installed_firmware(arguments.option("--firmware-folder")
@@ -307,6 +326,7 @@ int command_firmware(const Arguments& arguments)
         for (const auto& item : firmware) {
             auto entry = JsonValue::object();
             entry["device"] = item.device;
+            entry["device_name"] = emulator::client::device_display_name(item.device);
             entry["release"] = item.release;
             entry["build"] = item.build;
             entry["state"] = "installed";
@@ -324,7 +344,7 @@ int command_firmware(const Arguments& arguments)
     std::string previous;
     for (const auto& item : firmware) {
         if (item.device != previous) {
-            std::cout << item.device << '\n';
+            std::cout << emulator::client::device_display_name(item.device) << " (" << item.device << ")\n";
             previous = item.device;
         }
         std::cout << "  [installed] " << item.release << (item.build.empty() ? "" : " (" + item.build + ")")
@@ -349,6 +369,7 @@ void usage()
         "  processes [FILTER] | threads PROCESS\n"
         "  log [--count N] [--follow [--for SECONDS]]\n"
         "  settle [--timeout SECONDS]\n"
+        "  devices [--json]\n"
         "  firmware list [--json]\n"
         "  mcp                      serve the operations to an agent over stdio (JSON-RPC)\n"
         "  every command takes --session SEL (id, pid or label; optional when one session runs),\n"
@@ -432,6 +453,8 @@ int main(int argc, char** argv)
                 args["timeout_ms"] = std::stod(*timeout) * 1000.0;
             return run_operation("settle", arguments, args);
         }
+        if (command == "devices")
+            return command_devices(arguments);
         if (command == "firmware") {
             if (arguments.positional.size() != 1 || arguments.positional.front() != "list")
                 throw UsageError { "firmware takes list" };

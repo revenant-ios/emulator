@@ -190,3 +190,11 @@ target("emulator_session_protocol_test")
         opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("session-protocol")}
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
+
+target("emulator_device_names_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/device_names_test.cpp")
+    add_deps("emulator_session_client")
+    add_tests("device_names")
+

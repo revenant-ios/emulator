@@ -65,6 +65,15 @@ JsonValue tool_list()
         tool["inputSchema"] = schema;
         tools.push_back(tool);
     }
+    auto devices = JsonValue::object();
+    devices["name"] = "list_devices";
+    devices["description"] = "the devices the emulator describes, with the names people know";
+    auto devices_schema = JsonValue::object();
+    devices_schema["type"] = "object";
+    devices_schema["properties"] = JsonValue::object();
+    devices["inputSchema"] = devices_schema;
+    tools.push_back(devices);
+
     auto list = JsonValue::object();
     list["name"] = "list_sessions";
     list["description"] = "every emulator session running on this Mac";
@@ -205,6 +214,17 @@ JsonValue call_tool(const JsonValue& params)
     const auto tool = *name->as_string();
     if (tool == "list_sessions")
         return call_list_sessions();
+    if (tool == "list_devices") {
+        auto array = JsonValue::array();
+        for (const auto& device : emulator::client::known_device_names()) {
+            auto entry = JsonValue::object();
+            entry["identifier"] = device.identifier;
+            entry["name"] = device.name;
+            entry["family"] = device.family;
+            array.push_back(entry);
+        }
+        return text_content(array.dump(), false);
+    }
     if (tool == "start_session")
         return call_start_session(arguments);
     if (tool == "stop_session")
