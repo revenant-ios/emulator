@@ -7,7 +7,9 @@
 
 #pragma once
 
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "foundation/host_memory.hpp"
@@ -21,6 +23,16 @@ class CompatibilityKernel;
 class ControlChannel;
 class DisplayPresenter;
 struct DeviceModel;
+
+struct SessionDescription {
+    std::filesystem::path sessions_folder;
+    std::string label;
+    std::string release;
+    double time_scale { 1.0 };
+    std::string network;
+    std::string graphics;
+    std::string host_cache;
+};
 
 struct SessionAudio {
     std::shared_ptr<AudioSink> sink;
@@ -36,7 +48,8 @@ public:
     [[nodiscard]] virtual std::unique_ptr<DisplayPresenter> create_display(
         const DeviceModel& device) = 0;
     [[nodiscard]] virtual std::unique_ptr<ControlChannel> create_control(
-        const DeviceModel& device) = 0;
+        const DeviceModel& device, bool stdin_enabled,
+        const std::optional<SessionDescription>& session) = 0;
     [[nodiscard]] virtual SessionAudio create_audio() = 0;
     [[nodiscard]] virtual HostMemorySnapshot memory_snapshot() const = 0;
     [[nodiscard]] virtual HostMemoryBudgetSnapshot

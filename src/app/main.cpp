@@ -53,6 +53,7 @@
 
 #include "app/abi_command.hpp"
 #include "app/desktop_host.hpp"
+#include "session_protocol/session_registry.hpp"
 #include "foundation/host_memory.hpp"
 #include "host/resource_usage.hpp"
 #include "runtime/emulator_session.hpp"
@@ -104,6 +105,7 @@ std::string usage()
            "[--display-size WIDTHxHEIGHT] "
            "[--activation activated|unactivated|preserve] "
            "[--boot-logo PNG] [--frame-output FILE] [--touch-replay FILE] [--control-stdin] "
+           "[--no-session-socket] [--sessions-folder DIR] [--session-label TEXT] "
            "[--baseband-input FILE] [--baseband-output FILE] "
            "[--disable-scheduler-preemption] [--time-scale FACTOR] [--verbose] "
            "[--perf-summary] [--jit-observer-only] [--perf-frame-content] "
@@ -1088,6 +1090,27 @@ void boot(const std::vector<std::string>& args, Output& output)
         throw std::runtime_error { "--display must be headless or sdl" };
     options.windowed = display == "sdl";
     options.control_enabled = flag(args, "--control-stdin");
+    options.session_socket = !flag(args, "--no-session-socket");
+    const auto sessions_folder = option(args, "--sessions-folder");
+    const auto session_label = option(args, "--session-label");
+    constexpr std::size_t maximum_session_label_bytes = 200;
+    if (!options.session_socket && (sessions_folder || session_label)) {
+        throw std::runtime_error {
+            "--sessions-folder and --session-label need the session socket, not --no-session-socket"
+        };
+    }
+    if (session_label && session_label->size() > maximum_session_label_bytes) {
+        throw std::runtime_error {
+            "--session-label is longer than " +
+            std::to_string(maximum_session_label_bytes) + " bytes"
+        };
+    }
+    options.session_label = session_label.value_or("");
+    if (sessions_folder) {
+        options.sessions_folder = std::filesystem::path { *sessions_folder };
+    } else if (options.session_socket) {
+        options.sessions_folder = protocol::default_sessions_folder();
+    }
     options.disable_scheduler_preemption =
         flag(args, "--disable-scheduler-preemption");
     if (const auto value = option(args, "--time-scale")) {

@@ -49,6 +49,9 @@ struct BootOptions {
     bool windowed { };
     bool quiet_output { };
     bool control_enabled { };
+    bool session_socket { true };
+    std::optional<std::filesystem::path> sessions_folder;
+    std::string session_label;
     bool disable_scheduler_preemption { };
     double time_scale { 1.0 };
     bool jit_observer_only { };

@@ -20,7 +20,8 @@ public:
     [[nodiscard]] std::unique_ptr<DisplayPresenter> create_display(
         const DeviceModel& device) override;
     [[nodiscard]] std::unique_ptr<ControlChannel> create_control(
-        const DeviceModel& device) override;
+        const DeviceModel& device, bool stdin_enabled,
+        const std::optional<SessionDescription>& session) override;
     [[nodiscard]] SessionAudio create_audio() override;
     [[nodiscard]] HostMemorySnapshot memory_snapshot() const override;
     [[nodiscard]] HostMemoryBudgetSnapshot

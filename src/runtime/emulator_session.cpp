@@ -65,7 +65,9 @@
 #include <vector>
 
 #include "debug/gdb_rsp.hpp"
+#include "device_state/darwin_firmware_identity.hpp"
 #include "device_state/darwin_kernel_configuration.hpp"
+#include "network/host_network.hpp"
 #include "device_state/lockdown_state.hpp"
 #include "device_state/network_preferences.hpp"
 #include "foundation/address_space.hpp"
@@ -557,12 +559,38 @@ void EmulatorSession::run()
     if (const auto path = options.touch_replay) {
         touch_replay = std::make_unique<TouchReplay>(*path);
     }
-    if (options.control_enabled) {
-        live_control = host.create_control(device);
+    struct OutputTapRelease {
+        Output& output;
+        ~OutputTapRelease() { output.set_tap({ }); }
+    } output_tap_release { output };
+    std::optional<SessionDescription> session_description;
+    if (options.session_socket) {
+        if (!options.sessions_folder)
+            throw std::runtime_error {
+                "the session socket needs a sessions folder"
+            };
+        session_description = SessionDescription {
+            *options.sessions_folder,
+            options.session_label,
+            read_darwin_product_version(rootfs),
+            options.time_scale,
+            std::string { host_network_policy_name(options.network) },
+            std::string { gles_backend_name(gles_backend) },
+            host_cache.string(),
+        };
+    }
+    if (options.control_enabled || session_description) {
+        live_control = host.create_control(
+            device, options.control_enabled, session_description);
         if (!live_control)
             throw std::runtime_error {
                 "host did not provide a control channel"
             };
+        if (session_description) {
+            output.set_tap([control = live_control.get()](std::string_view text) {
+                control->record(text);
+            });
+        }
         output.marker("[control] ready; use help for commands");
     }
     const auto gdb_port = options.gdb_port;
@@ -1442,20 +1470,24 @@ void EmulatorSession::run()
     if (display_presenter) {
         initial->kernel->set_display_presenter(
             [backend = display_presenter.get(), kernel = initial->kernel.get(),
-                &record_first_transition_submission](DisplayFrame frame) {
+                &live_control, &record_first_transition_submission](DisplayFrame frame) {
                 kernel->record_foreground_transition_display_submission(
                     frame.owner_process_id, frame.sequence);
                 record_first_transition_submission(frame);
+                if (live_control && live_control->frames_wanted())
+                    live_control->offer_frame(frame);
                 backend->present(std::move(frame));
             });
     } else if (frame_file_presenter) {
         initial->kernel->set_display_presenter(
             [backend = frame_file_presenter.get(),
-                kernel = initial->kernel.get(), &output,
+                kernel = initial->kernel.get(), &output, &live_control,
                 &record_first_transition_submission](DisplayFrame frame) {
                 kernel->record_foreground_transition_display_submission(
                     frame.owner_process_id, frame.sequence);
                 record_first_transition_submission(frame);
+                if (live_control && live_control->frames_wanted())
+                    live_control->offer_frame(frame);
                 const auto diagnostic_window =
                     performance_counters()
                         .frame_content_diagnostics_enabled() &&
@@ -1490,6 +1522,31 @@ void EmulatorSession::run()
                 }
             });
     }
+    bool socket_presenter_installed = false;
+    CompatibilityKernel* const session_kernel = initial->kernel.get();
+    const auto sync_socket_presenter = [&]() {
+        if (display_presenter || frame_file_presenter || !live_control)
+            return;
+        const auto wanted = live_control->frames_wanted() ||
+            transition_attribution.internal_stability_active.load(
+                std::memory_order_acquire);
+        if (wanted == socket_presenter_installed)
+            return;
+        socket_presenter_installed = wanted;
+        if (!wanted) {
+            session_kernel->set_display_presenter({ });
+            return;
+        }
+        session_kernel->set_display_presenter(
+            [kernel = session_kernel, control = live_control.get(),
+                &record_first_transition_submission](DisplayFrame frame) {
+                kernel->record_foreground_transition_display_submission(
+                    frame.owner_process_id, frame.sequence);
+                record_first_transition_submission(frame);
+                if (control->frames_wanted())
+                    control->offer_frame(frame);
+            });
+    };
     std::vector<std::uint32_t> boot_pixels;
     const std::filesystem::path boot_logo_paths[] {
         options.boot_logo.value_or(std::filesystem::path { }),
@@ -2899,8 +2956,10 @@ void EmulatorSession::run()
             mark_transition_input_complete(*pending_button_input_completion);
             pending_button_input_completion.reset();
         }
+        sync_socket_presenter();
         if (live_control) {
             for (const auto& command : live_control->poll()) {
+                live_control->begin_command(command);
                 switch (command.kind) {
                 case LiveControlCommandKind::Touch:
                     note_interactive_host_activity();
@@ -3169,16 +3228,44 @@ void EmulatorSession::run()
                         "snapshot-sequence PATH-PREFIX INTERVAL-MS COUNT; "
                         "settle; "
                         "perf-begin LABEL; perf-end; "
-                        "status; ps [PID|NAME]; threads PID|NAME; quit");
+                        "status; ps [PID|NAME]; threads PID|NAME; "
+                        "subscribe frames [FPS]|log; unsubscribe frames|log; "
+                        "log [COUNT]; quit");
                     break;
                 case LiveControlCommandKind::Quit:
                     output.marker("[control] quit requested");
                     hard_stop = true;
                     break;
+                case LiveControlCommandKind::Subscribe:
+                case LiveControlCommandKind::Unsubscribe: {
+                    if (command.client == 0) {
+                        output.marker("[control] error: subscribe and "
+                                      "unsubscribe need a socket client");
+                        break;
+                    }
+                    const auto subscribe =
+                        command.kind == LiveControlCommandKind::Subscribe;
+                    live_control->set_subscription(command, subscribe);
+                    output.marker(
+                        std::string { subscribe ? "[control] subscribed "
+                                                : "[control] unsubscribed " } +
+                        command.message +
+                        (command.message == "frames"
+                                ? (subscribe
+                                        ? " fps=" + std::to_string(command.rate)
+                                        : std::string { })
+                                : std::string { }));
+                    break;
+                }
+                case LiveControlCommandKind::Log:
+                    if (command.client == 0)
+                        output.marker("[control] error: log needs a socket client");
+                    break;
                 case LiveControlCommandKind::Error:
                     output.marker("[control] error: " + command.message);
                     break;
                 }
+                live_control->finish_command();
             }
             if (hard_stop)
                 break;

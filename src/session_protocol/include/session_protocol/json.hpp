@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -25,9 +26,8 @@ public:
     JsonValue() = default;
     JsonValue(std::nullptr_t) { }
     JsonValue(bool value) : value_ { value } { }
-    JsonValue(int value) : value_ { static_cast<double>(value) } { }
-    JsonValue(std::int64_t value) : value_ { static_cast<double>(value) } { }
-    JsonValue(std::uint64_t value) : value_ { static_cast<double>(value) } { }
+    template <typename Integer, std::enable_if_t<std::is_integral_v<Integer> && !std::is_same_v<Integer, bool>, int> = 0>
+    JsonValue(Integer value) : value_ { static_cast<double>(value) } { }
     JsonValue(double value) : value_ { value } { }
     JsonValue(std::string value) : value_ { std::move(value) } { }
     JsonValue(const char* value) : value_ { std::string { value } } { }
