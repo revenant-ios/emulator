@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 NSApp.terminate(nil)
                 return
             }
+            try DeviceNames.load()
             self.defaults = defaults
             NSApp.mainMenu = buildMenu()
             DistributedNotificationCenter.default().addObserver(forName: AppDelegate.activationNotice, object: nil, queue: .main) { [weak self] _ in

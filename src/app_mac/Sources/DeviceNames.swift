@@ -5,36 +5,24 @@
 import Foundation
 
 enum DeviceNames {
-    private static let names: [String: String] = [
-        "iPhone1,1": "iPhone 2G",
-        "iPhone1,2": "iPhone 3G",
-        "iPhone2,1": "iPhone 3GS",
-        "iPhone3,1": "iPhone 4",
-        "iPhone3,2": "iPhone 4",
-        "iPhone3,3": "iPhone 4",
-        "iPhone4,1": "iPhone 4S",
-        "iPhone5,1": "iPhone 5",
-        "iPhone5,2": "iPhone 5",
-        "iPhone5,3": "iPhone 5c",
-        "iPhone5,4": "iPhone 5c",
-        "iPhone6,1": "iPhone 5s",
-        "iPhone6,2": "iPhone 5s",
-        "iPod1,1": "iPod touch",
-        "iPod2,1": "iPod touch 2",
-        "iPod3,1": "iPod touch 3",
-        "iPod4,1": "iPod touch 4",
-        "iPad1,1": "iPad",
-        "iPad2,1": "iPad 2",
-        "iPad2,2": "iPad 2",
-        "iPad2,3": "iPad 2",
-        "iPad2,4": "iPad 2",
-    ]
+    private static var entries: [String: (name: String, family: String)] = [:]
+
+    static func load() throws {
+        let records = try Client.records("device_names")
+        entries = Dictionary(records.compactMap { record -> (String, (name: String, family: String))? in
+            guard let identifier = record.text("identifier"), let name = record.text("name") else { return nil }
+            return (identifier, (name, record.text("family") ?? ""))
+        }, uniquingKeysWith: { first, _ in first })
+    }
 
     static func name(for identifier: String) -> String {
-        names[identifier] ?? identifier
+        entries[identifier]?.name ?? identifier
     }
 
     static func isTablet(_ identifier: String) -> Bool {
-        identifier.hasPrefix("iPad")
+        if let entry = entries[identifier] {
+            return entry.family == "iPad"
+        }
+        return identifier.hasPrefix("iPad")
     }
 }
