@@ -98,7 +98,7 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
         auto object = JsonValue::object();
         const auto sessions = emulator::protocol::default_sessions_folder();
         object["sessions_folder"] = sessions.string();
-        object["runs_folder"] = (sessions.parent_path() / "runs.noindex").string();
+        object["runs_folder"] = emulator::protocol::default_runs_folder().string();
         object["settings_file"] = emulator::client::default_settings_file().string();
         object["application_firmware_folder"] = emulator::client::application_firmware_folder().string();
         object["supervisor"] = emulator::client::bundled_supervisor_program().string();
@@ -139,7 +139,7 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
         options.device = text_argument(arguments, "device");
         options.release = text_argument(arguments, "release");
         options.firmware_rootfs = text_argument(arguments, "rootfs");
-        options.runs_folder = sessions.parent_path() / "runs.noindex";
+        options.runs_folder = emulator::protocol::default_runs_folder();
         options.sessions_folder = sessions;
         options.cache_folder = text_argument(arguments, "cache_folder", settings.cache_folder.string());
         options.label = text_argument(arguments, "label");

@@ -48,9 +48,24 @@ namespace {
 
 }
 
+std::filesystem::path default_runs_folder()
+{
+    return home_directory() / "Library" / "Caches" / "Revenant" / "runs.noindex";
+}
+
+std::filesystem::path default_cache_folder()
+{
+    return home_directory() / "Library" / "Caches" / "Revenant" / "cache";
+}
+
+std::filesystem::path default_settings_file()
+{
+    return home_directory() / "Library" / "Application Support" / "Revenant" / "settings.json";
+}
+
 std::filesystem::path default_sessions_folder()
 {
-    return home_directory() / ".revenant" / "emulator" / "sessions";
+    return home_directory() / "Library" / "Application Support" / "Revenant" / "sessions";
 }
 
 void ensure_private_folder(const std::filesystem::path& folder)

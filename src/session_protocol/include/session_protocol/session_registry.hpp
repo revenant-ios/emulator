@@ -19,6 +19,9 @@
 namespace emulator::protocol {
 
 [[nodiscard]] std::filesystem::path default_sessions_folder();
+[[nodiscard]] std::filesystem::path default_runs_folder();
+[[nodiscard]] std::filesystem::path default_cache_folder();
+[[nodiscard]] std::filesystem::path default_settings_file();
 void ensure_private_folder(const std::filesystem::path& folder);
 [[nodiscard]] std::string make_session_id(pid_t pid);
 [[nodiscard]] std::filesystem::path session_socket_path(
