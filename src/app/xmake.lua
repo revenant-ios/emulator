@@ -6,9 +6,9 @@ local headers = path.join(os.scriptdir(), "..", "..", "include")
 
 target("emulator_app_control")
     set_kind("static")
-    add_files("control/live_control.cpp", "control/session_control.cpp")
+    add_files("control/live_control.cpp")
     add_includedirs(headers, {public = true})
-    add_deps("emulator_foundation", "emulator_debug", "emulator_graphics", "emulator_session_protocol", {public = true})
+    add_deps("emulator_foundation", "emulator_debug", {public = true})
 
 target("emulator_app_sdl")
     set_kind("static")

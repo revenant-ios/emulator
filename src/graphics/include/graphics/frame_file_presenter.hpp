@@ -7,16 +7,12 @@
 #pragma once
 
 #include <atomic>
-#include <cstdint>
 #include <filesystem>
 #include <mutex>
-#include <vector>
 
 namespace emulator {
 
 struct DisplayFrame;
-
-[[nodiscard]] std::vector<std::uint8_t> encode_frame_png(const DisplayFrame& frame);
 
 class FrameFilePresenter {
 public:

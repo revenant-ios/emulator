@@ -114,7 +114,7 @@ add_rules("emulator.module")
 
 includes("src/mach", "src/foundation", "src/device_state", "src/filesystem", "src/network", "src/storage",
          "src/telephony", "src/media", "src/bluetooth", "src/crypto", "src/graphics", "src/kernel", "src/debug",
-         "src/host", "src/runtime", "src/app", "src/glsl", "src/session_protocol", "src/session_client", "src/cli")
+         "src/host", "src/runtime", "src/app", "src/glsl", "src/session_protocol")
 
 target("emulator_io_proc_timeline_test")
     set_kind("binary")
@@ -190,17 +190,3 @@ target("emulator_session_protocol_test")
         opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("session-protocol")}
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
-
-target("emulator_live_control_parse_test")
-    set_kind("binary")
-    set_default(false)
-    add_files("tests/unit/live_control_parse_test.cpp")
-    add_deps("emulator_app_control")
-    add_tests("live_control_parse")
-
-target("emulator_session_control_test")
-    set_kind("binary")
-    set_default(false)
-    add_files("tests/unit/session_control_test.cpp")
-    add_deps("emulator_app_control", "emulator_session_protocol")
-    add_tests("session_control")

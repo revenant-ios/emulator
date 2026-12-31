@@ -32,21 +32,6 @@ namespace {
     constexpr std::int64_t default_tap_duration_ms = 80;
     constexpr std::int64_t maximum_button_hold_ms = 60'000;
     constexpr auto drag_release_delay = std::chrono::milliseconds { 16 };
-    constexpr std::size_t default_frame_rate = 5;
-    constexpr std::size_t maximum_frame_rate = 30;
-    constexpr std::size_t default_log_count = 100;
-    constexpr std::size_t maximum_log_count = 512;
-
-    LiveControlCommand subscription_command(LiveControlCommandKind kind,
-        std::string topic, std::size_t rate)
-    {
-        LiveControlCommand result;
-        result.kind = kind;
-        result.message = std::move(topic);
-        result.rate = rate;
-        return result;
-    }
-
     LiveControlCommand error_command(std::string message)
     {
         LiveControlCommand result;
@@ -243,57 +228,6 @@ std::vector<LiveControlCommand> LiveControl::parse_line(std::string line)
     }
     if (operation == "help")
         return { simple_command(LiveControlCommandKind::Help) };
-    if (operation == "subscribe" || operation == "unsubscribe") {
-        std::string topic;
-        std::string token;
-        std::string trailing;
-        parser >> topic >> token;
-        if (parser >> trailing) {
-            return { error_command(operation + " accepts a topic and one rate") };
-        }
-        if (topic == "log" && token.empty()) {
-            return { subscription_command(operation == "subscribe"
-                    ? LiveControlCommandKind::Subscribe
-                    : LiveControlCommandKind::Unsubscribe, "log", 0) };
-        }
-        if (topic != "frames" || (operation == "unsubscribe" && !token.empty())) {
-            return { error_command(
-                "subscribe frames [FPS] or subscribe log; unsubscribe frames or unsubscribe log") };
-        }
-        std::size_t rate = default_frame_rate;
-        if (!token.empty()) {
-            std::istringstream rate_parser { token };
-            std::string rate_trailing;
-            if (!(rate_parser >> rate) || (rate_parser >> rate_trailing) ||
-                rate == 0 || rate > maximum_frame_rate) {
-                return { error_command("frame rate must be between 1 and 30 per second") };
-            }
-        }
-        return { subscription_command(operation == "subscribe"
-                ? LiveControlCommandKind::Subscribe
-                : LiveControlCommandKind::Unsubscribe, "frames", rate) };
-    }
-    if (operation == "log") {
-        std::string token;
-        std::string trailing;
-        parser >> token;
-        if (parser >> trailing) {
-            return { error_command("log accepts at most one record count") };
-        }
-        std::size_t count = default_log_count;
-        if (!token.empty()) {
-            std::istringstream count_parser { token };
-            std::string count_trailing;
-            if (!(count_parser >> count) || (count_parser >> count_trailing) ||
-                count == 0 || count > maximum_log_count) {
-                return { error_command("log count must be between 1 and 512") };
-            }
-        }
-        LiveControlCommand command;
-        command.kind = LiveControlCommandKind::Log;
-        command.count = count;
-        return { std::move(command) };
-    }
     if (operation == "ps" || operation == "processes" ||
         operation == "threads") {
         std::string filter;

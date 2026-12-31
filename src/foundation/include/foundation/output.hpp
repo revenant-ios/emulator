@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <ostream>
@@ -26,7 +25,6 @@ public:
     explicit Output(const std::filesystem::path& path);
 
     void set_verbose(bool verbose) { verbose_ = verbose; }
-    void set_tap(std::function<void(std::string_view)> tap) { tap_ = std::move(tap); }
     void write(std::string_view text);
     void line(std::string_view text);
     void marker(std::string_view text);
@@ -36,7 +34,6 @@ private:
 
     std::unique_ptr<std::ofstream> file_;
     std::ostream* stream_ { };
-    std::function<void(std::string_view)> tap_;
     bool flush_each_write_ { true };
     bool verbose_ { true };
     std::mutex mutex_;

@@ -7,7 +7,7 @@
 
 #include "device_state/darwin_kernel_configuration.hpp"
 
-#include "device_state/darwin_firmware_identity.hpp"
+#include "darwin_firmware_identity.hpp"
 
 #include <algorithm>
 #include <array>

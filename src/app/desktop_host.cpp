@@ -11,7 +11,6 @@
 #include <stdexcept>
 
 #include "app/live_control.hpp"
-#include "app/session_control.hpp"
 #include "foundation/device_model.hpp"
 #include "host/ffmpeg_audio_decoder.hpp"
 #include "host/native_gles.hpp"
@@ -65,24 +64,8 @@ std::unique_ptr<DisplayPresenter> DesktopHost::create_display(
 }
 
 std::unique_ptr<ControlChannel> DesktopHost::create_control(
-    const DeviceModel& device, bool stdin_enabled,
-    const std::optional<SessionDescription>& session)
+    const DeviceModel& device)
 {
-    if (session) {
-        SessionAnnouncement announcement {
-            session->sessions_folder,
-            session->label,
-            session->release,
-            std::string { device.identity.product_type },
-            session->time_scale,
-            session->network,
-            session->graphics,
-            session->host_cache,
-        };
-        return std::make_unique<SessionControl>(stdin_enabled,
-            device.screen.user_interface, device.input.system_gestures,
-            std::move(announcement));
-    }
     return std::make_unique<LiveControl>(
         0, device.screen.user_interface, device.input.system_gestures);
 }

@@ -99,8 +99,6 @@ void Output::write(std::string_view text)
 
 void Output::line(std::string_view text)
 {
-    if (tap_)
-        tap_(text);
     if (!should_emit(text))
         return;
     std::lock_guard lock { mutex_ };
@@ -112,8 +110,6 @@ void Output::line(std::string_view text)
 
 void Output::marker(std::string_view text)
 {
-    if (tap_)
-        tap_(text);
     if (!should_emit(text))
         return;
     std::lock_guard lock { mutex_ };

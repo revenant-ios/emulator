@@ -8,11 +8,8 @@
 #pragma once
 
 #include <chrono>
-#include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "foundation/display_geometry.hpp"
@@ -42,9 +39,6 @@ enum class LiveControlCommandKind {
     Threads,
     Help,
     Quit,
-    Subscribe,
-    Unsubscribe,
-    Log,
     Error,
 };
 
@@ -64,13 +58,7 @@ struct LiveControlCommand {
     std::chrono::milliseconds snapshot_interval { };
     std::size_t snapshot_count { };
     std::string message;
-    std::size_t rate { };
-    std::size_t count { };
-    std::uint64_t client { };
-    std::string request_id;
 };
-
-struct DisplayFrame;
 
 class ControlChannel {
 public:
@@ -78,14 +66,6 @@ public:
     [[nodiscard]] virtual std::vector<LiveControlCommand> poll() = 0;
     virtual void wait_for(std::chrono::nanoseconds timeout) = 0;
     [[nodiscard]] virtual bool closed() const = 0;
-
-    virtual void record(std::string_view) { }
-    virtual void begin_command(const LiveControlCommand&) { }
-    virtual void finish_command() { }
-    virtual void set_subscription(const LiveControlCommand&, bool) { }
-    [[nodiscard]] virtual std::vector<std::string> recent_records(std::size_t) const { return { }; }
-    [[nodiscard]] virtual bool frames_wanted() const { return false; }
-    virtual void offer_frame(const DisplayFrame&) { }
 };
 
 }
