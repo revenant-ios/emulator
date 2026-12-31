@@ -196,6 +196,7 @@ public:
         record_.network = options_.network;
         record_.graphics = options_.graphics;
         record_.host_cache = options_.host_cache;
+        record_.run_folder = options_.run_folder.string();
         listener_ = listen_on(record_.socket);
     }
 

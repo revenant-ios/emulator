@@ -43,6 +43,7 @@ JsonValue session_record_to_json(const SessionRecord& record)
     object["network"] = record.network;
     object["graphics"] = record.graphics;
     object["host_cache"] = record.host_cache;
+    object["run_folder"] = record.run_folder;
     return object;
 }
 
@@ -83,6 +84,8 @@ std::optional<SessionRecord> session_record_from_json(const JsonValue& value)
     record.network = *network;
     record.graphics = *graphics;
     record.host_cache = *host_cache;
+    if (const auto run_folder = string_member(value, "run_folder"))
+        record.run_folder = *run_folder;
     return record;
 }
 

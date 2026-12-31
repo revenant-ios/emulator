@@ -29,6 +29,7 @@ struct SessionRecord {
     std::string network;
     std::string graphics;
     std::string host_cache;
+    std::string run_folder;
 };
 
 [[nodiscard]] JsonValue session_record_to_json(const SessionRecord& record);
