@@ -114,7 +114,7 @@ add_rules("emulator.module")
 
 includes("src/mach", "src/foundation", "src/device_state", "src/filesystem", "src/network", "src/storage",
          "src/telephony", "src/media", "src/bluetooth", "src/crypto", "src/graphics", "src/kernel", "src/debug",
-         "src/host", "src/runtime", "src/app", "src/glsl", "src/session_protocol", "src/supervisor", "src/session_client", "src/cli", "src/app_mac")
+         "src/host", "src/runtime", "src/app", "src/glsl", "src/session_protocol", "src/supervisor", "src/session_client", "src/cli", "src/app_mac", "src/bundle")
 
 target("emulator_io_proc_timeline_test")
     set_kind("binary")
