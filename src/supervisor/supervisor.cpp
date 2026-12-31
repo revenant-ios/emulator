@@ -62,6 +62,12 @@ std::int64_t now_ms()
     return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
 }
 
+std::int64_t wall_clock_ms()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
 void close_on_exec(int descriptor)
 {
     static_cast<void>(::fcntl(descriptor, F_SETFD, FD_CLOEXEC));
@@ -214,7 +220,7 @@ public:
         record_.id = protocol::make_session_id(::getpid());
         record_.pid = ::getpid();
         record_.process_started_ms = protocol::process_start_milliseconds(::getpid()).value_or(0);
-        record_.started_ms = static_cast<std::uint64_t>(now_ms());
+        record_.started_ms = static_cast<std::uint64_t>(wall_clock_ms());
         record_.socket = protocol::session_socket_path(options_.sessions_folder, record_.id).string();
         record_.label = options_.label;
         record_.device = options_.device;
