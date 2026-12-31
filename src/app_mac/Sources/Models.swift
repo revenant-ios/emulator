@@ -46,7 +46,7 @@ struct SessionInfo {
     }
 
     var displayName: String {
-        label.isEmpty ? "\(device) \(release)" : label
+        label.isEmpty ? "\(DeviceNames.name(for: device)), iOS \(release)" : label
     }
 
     var touchSize: CGSize {

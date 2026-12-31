@@ -16,7 +16,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
     private let defaults: Defaults
     private let onClose: (String) -> Void
     private let frameView = FrameView()
-    private let statusLabel = NSTextField(labelWithString: "Connecting...")
+    private let statusLabel = NSTextField(labelWithString: "")
     private let control = DispatchQueue(label: "revenant.live-session.control")
     private let toolbarSource = ToolbarSource(buttons: [
         ToolbarButton(identifier: "home", label: "Home", symbol: "house.fill", action: #selector(LiveSessionController.home(_:))),
@@ -39,7 +39,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         self.session = session
         self.defaults = defaults
         self.onClose = onClose
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 780),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 800),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         window.title = session.displayName
@@ -54,6 +54,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         }
         frameView.setAccessibilityLabel("Session screen")
         statusLabel.alignment = .center
+        statusLabel.isHidden = true
         statusLabel.setAccessibilityLabel("Session status")
         frameView.translatesAutoresizingMaskIntoConstraints = false
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -65,10 +66,9 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
             frameView.topAnchor.constraint(equalTo: content.topAnchor),
             frameView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             frameView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            frameView.bottomAnchor.constraint(equalTo: statusLabel.topAnchor, constant: -4),
-            statusLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 8),
-            statusLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -8),
-            statusLabel.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -6),
+            frameView.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            statusLabel.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            statusLabel.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
         ])
         window.contentView = content
 
@@ -76,6 +76,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         let toolbar = NSToolbar(identifier: "live-session")
         toolbar.delegate = toolbarSource
         toolbar.allowsUserCustomization = false
+        toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
         toolbarSource.setAllEnabled(false)
 
@@ -113,7 +114,6 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
             return
         }
         self.connection = connection
-        statusLabel.stringValue = "Waiting for the first frame..."
         toolbarSource.setAllEnabled(true)
         let thread = Thread { [weak self] in
             LiveSessionController.pump(connection) { event in
@@ -160,11 +160,10 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         }
     }
 
-    private func handle(_ event: LiveEvent) {
+    func handle(_ event: LiveEvent) {
         switch event {
         case .frame(let image):
             guard !ended else { return }
-            statusLabel.stringValue = ""
             frameView.image = image
         case .record(let text):
             logController?.append(text)
@@ -179,6 +178,9 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         reader?.cancel()
         reader = nil
         statusLabel.stringValue = "The session has ended"
+        statusLabel.textColor = .white
+        statusLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        statusLabel.isHidden = false
         if let reason {
             Problem.present(reason, in: window)
         }
