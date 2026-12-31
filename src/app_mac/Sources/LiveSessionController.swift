@@ -21,12 +21,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
     private let toolbarSource = ToolbarSource(buttons: [
         ToolbarButton(identifier: "home", label: "Home", symbol: "house.fill", action: #selector(LiveSessionController.home(_:))),
         ToolbarButton(identifier: "lock", label: "Lock", symbol: "lock.fill", action: #selector(LiveSessionController.lock(_:))),
-        ToolbarButton(identifier: "unlock", label: "Unlock", symbol: "lock.open.fill", action: #selector(LiveSessionController.unlock(_:))),
-        ToolbarButton(identifier: "volume-up", label: "Volume Up", symbol: "speaker.plus.fill", action: #selector(LiveSessionController.volumeUp(_:))),
-        ToolbarButton(identifier: "volume-down", label: "Volume Down", symbol: "speaker.minus.fill", action: #selector(LiveSessionController.volumeDown(_:))),
         ToolbarButton(identifier: "screenshot", label: "Screenshot", symbol: "camera.fill", action: #selector(LiveSessionController.saveScreenshot(_:))),
-        ToolbarButton(identifier: "processes", label: "Processes", symbol: "list.bullet", action: #selector(LiveSessionController.showProcesses(_:))),
-        ToolbarButton(identifier: "log", label: "Log", symbol: "text.alignleft", action: #selector(LiveSessionController.showLog(_:))),
     ])
     private var connection: Int?
     private var reader: Thread?
