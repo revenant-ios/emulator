@@ -24,7 +24,7 @@ blending, for triangles. Core Image's OpenGL ES path draws with it.
 ## Vulkan and the renderer
 
 - A boot finds its Vulkan driver without `VK_ICD_FILENAMES`. The build takes Revenant's `swiftshader` package and
-  puts `libvk_swiftshader.dylib` beside the program; the emulator hands it to the Vulkan loader by path
+  puts `libvk_swiftshader.dylib` beside the program, in the build folder and in an installed copy; the emulator hands it to the Vulkan loader by path
   (`VK_LUNARG_direct_driver_loading`), next to the system's drivers.
 - When no Vulkan driver is usable, the boot draws with the reference renderer and logs one
   `[gles-renderer] Vulkan unavailable (...)` line.

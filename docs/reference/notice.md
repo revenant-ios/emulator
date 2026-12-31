@@ -3,6 +3,10 @@
 The emulator is Revenant's emulator for legacy iPhone OS and iOS userlands on macOS
 arm64 hosts. It is licensed under the Mozilla Public License 2.0; see `LICENSES/MPL-2.0.txt`.
 
+It is based on [iLEmu](https://github.com/MC-XiaoXiao/iLEmu), a high-level emulator for legacy iPhone OS and iOS by
+MC-XiaoXiao and its contributors, licensed under the Mozilla Public License 2.0. The last iLEmu commit it contains is from
+2026-09-16; it has been changed since.
+
 The JIT core, Dynarmic (Copyright (c) MerryMage and its contributors), is
 licensed under the BSD Zero Clause License; see LICENSE.txt in its tree.
 
