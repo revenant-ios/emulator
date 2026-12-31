@@ -1,0 +1,292 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Serve the emulator operations to an agent over the Model Context Protocol on standard input and output.
+
+#include "cli/mcp.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <cstdint>
+#include <iterator>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "session_client/client.hpp"
+#include "session_protocol/base64.hpp"
+#include "session_protocol/session_registry.hpp"
+
+namespace revenant_emulator {
+namespace {
+
+using emulator::client::ClientError;
+using emulator::client::Connection;
+using emulator::protocol::JsonValue;
+
+constexpr auto protocol_version = "2024-11-05";
+constexpr int error_method_not_found = -32601;
+constexpr int error_invalid_params = -32602;
+
+JsonValue text_content(const std::string& text, bool is_error)
+{
+    auto content = JsonValue::array();
+    auto item = JsonValue::object();
+    item["type"] = "text";
+    item["text"] = text;
+    content.push_back(item);
+    auto result = JsonValue::object();
+    result["content"] = content;
+    if (is_error)
+        result["isError"] = true;
+    return result;
+}
+
+JsonValue tool_list()
+{
+    auto tools = JsonValue::array();
+    const auto operations = emulator::client::operation_schema();
+    for (const auto& operation : *operations.as_array()) {
+        auto tool = JsonValue::object();
+        tool["name"] = *operation.find("name")->as_string();
+        tool["description"] = *operation.find("description")->as_string();
+        auto schema = *operation.find("arguments");
+        auto properties = *schema.find("properties");
+        auto session = JsonValue::object();
+        session["type"] = "string";
+        session["description"] = "session id, pid or label; optional when one session runs";
+        properties["session"] = session;
+        schema["properties"] = properties;
+        tool["inputSchema"] = schema;
+        tools.push_back(tool);
+    }
+    auto list = JsonValue::object();
+    list["name"] = "list_sessions";
+    list["description"] = "every emulator session running on this Mac";
+    auto list_schema = JsonValue::object();
+    list_schema["type"] = "object";
+    list_schema["properties"] = JsonValue::object();
+    list["inputSchema"] = list_schema;
+    tools.push_back(list);
+
+    auto start = JsonValue::object();
+    start["name"] = "start_session";
+    start["description"] = "start an emulator on an installed firmware; returns when the session announces itself";
+    auto start_properties = JsonValue::object();
+    auto device = JsonValue::object();
+    device["type"] = "string";
+    device["description"] = "device identifier, e.g. iPhone4,1";
+    start_properties["device"] = device;
+    auto release = JsonValue::object();
+    release["type"] = "string";
+    release["description"] = "iOS release installed for the device, e.g. 6.1.3";
+    start_properties["release"] = release;
+    auto label = JsonValue::object();
+    label["type"] = "string";
+    label["description"] = "what the session is for";
+    start_properties["label"] = label;
+    auto start_schema = JsonValue::object();
+    start_schema["type"] = "object";
+    start_schema["properties"] = start_properties;
+    start_schema["required"] = JsonValue::array();
+    start_schema["required"].push_back("device");
+    start_schema["required"].push_back("release");
+    start["inputSchema"] = start_schema;
+    tools.push_back(start);
+
+    auto stop = JsonValue::object();
+    stop["name"] = "stop_session";
+    stop["description"] = "quit a session and wait until it has exited";
+    auto stop_properties = JsonValue::object();
+    auto session = JsonValue::object();
+    session["type"] = "string";
+    stop_properties["session"] = session;
+    auto stop_schema = JsonValue::object();
+    stop_schema["type"] = "object";
+    stop_schema["properties"] = stop_properties;
+    stop["inputSchema"] = stop_schema;
+    tools.push_back(stop);
+
+    auto result = JsonValue::object();
+    result["tools"] = tools;
+    return result;
+}
+
+std::string session_argument(const JsonValue& arguments)
+{
+    const auto* value = arguments.find("session");
+    return value && value->as_string() ? *value->as_string() : std::string { };
+}
+
+JsonValue call_list_sessions()
+{
+    const auto sessions = emulator::protocol::list_sessions(emulator::protocol::default_sessions_folder());
+    auto array = JsonValue::array();
+    for (const auto& session : sessions)
+        array.push_back(emulator::protocol::session_record_to_json(session));
+    return text_content(array.dump(), false);
+}
+
+JsonValue call_start_session(const JsonValue& arguments)
+{
+    const auto* device = arguments.find("device");
+    const auto* release = arguments.find("release");
+    if (!device || !device->as_string() || !release || !release->as_string())
+        throw ClientError { "start_session needs device and release" };
+    const auto sessions_folder = emulator::protocol::default_sessions_folder();
+    const auto settings = emulator::client::load_settings(emulator::client::default_settings_file());
+    emulator::client::LaunchOptions options;
+    options.emulator_program = settings.emulator_program.value_or(emulator::client::bundled_emulator_program());
+    options.device = *device->as_string();
+    options.firmware_rootfs = emulator::client::firmware_rootfs(options.device, *release->as_string());
+    options.runs_folder = sessions_folder.parent_path() / "runs.noindex";
+    options.sessions_folder = sessions_folder;
+    options.cache_folder = settings.cache_folder;
+    options.label = arguments.find("label") && arguments.find("label")->as_string()
+        ? *arguments.find("label")->as_string()
+        : std::string { };
+    options.time_scale = settings.time_scale;
+    options.network = settings.network;
+    options.graphics = settings.graphics;
+    const auto launched = emulator::client::launch_session(options);
+    const auto record = emulator::client::wait_for_announcement(sessions_folder, launched.pid, std::chrono::seconds { 120 });
+    return text_content(emulator::protocol::session_record_to_json(record).dump(), false);
+}
+
+JsonValue call_stop_session(const JsonValue& arguments)
+{
+    const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+        session_argument(arguments));
+    if (!record)
+        throw ClientError { "no session matches" };
+    emulator::client::stop_session(*record, std::chrono::seconds { 60 });
+    return text_content("stopped " + record->id, false);
+}
+
+JsonValue call_operation(const std::string& name, const JsonValue& arguments)
+{
+    const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+        session_argument(arguments));
+    if (!record)
+        throw ClientError { "no session matches; start one or pass session" };
+    auto connection = Connection::open(record->socket, std::chrono::seconds { 10 });
+    const auto reply = emulator::client::execute(*connection, name, arguments, std::chrono::seconds { 60 });
+    if (name == "screenshot") {
+        const auto path = *arguments.find("path")->as_string();
+        std::ifstream input { path, std::ios::binary };
+        std::vector<std::uint8_t> bytes { std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> { } };
+        auto content = JsonValue::array();
+        auto image = JsonValue::object();
+        image["type"] = "image";
+        image["data"] = emulator::protocol::base64_encode(bytes);
+        image["mimeType"] = "image/png";
+        content.push_back(image);
+        auto result = JsonValue::object();
+        result["content"] = content;
+        return result;
+    }
+    return text_content(reply.dump(), false);
+}
+
+JsonValue call_tool(const JsonValue& params)
+{
+    const auto* name = params.find("name");
+    if (!name || !name->as_string())
+        throw std::invalid_argument { "tools/call needs a tool name" };
+    auto arguments = params.find("arguments") ? *params.find("arguments") : JsonValue::object();
+    const auto tool = *name->as_string();
+    if (tool == "list_sessions")
+        return call_list_sessions();
+    if (tool == "start_session")
+        return call_start_session(arguments);
+    if (tool == "stop_session")
+        return call_stop_session(arguments);
+    return call_operation(tool, arguments);
+}
+
+JsonValue response(const JsonValue& id, JsonValue result)
+{
+    auto message = JsonValue::object();
+    message["jsonrpc"] = "2.0";
+    message["id"] = id;
+    message["result"] = std::move(result);
+    return message;
+}
+
+JsonValue error_response(const JsonValue& id, int code, const std::string& text)
+{
+    auto message = JsonValue::object();
+    message["jsonrpc"] = "2.0";
+    message["id"] = id;
+    auto error = JsonValue::object();
+    error["code"] = code;
+    error["message"] = text;
+    message["error"] = error;
+    return message;
+}
+
+std::optional<JsonValue> handle(const JsonValue& request)
+{
+    const auto* method = request.find("method");
+    const auto* id = request.find("id");
+    if (!method || !method->as_string())
+        return id ? std::optional<JsonValue> { error_response(*id, -32600, "invalid request") } : std::nullopt;
+    const auto name = *method->as_string();
+    if (!id)
+        return std::nullopt;
+    const auto params = request.find("params") ? *request.find("params") : JsonValue::object();
+    if (name == "initialize") {
+        auto result = JsonValue::object();
+        result["protocolVersion"] = protocol_version;
+        auto capabilities = JsonValue::object();
+        capabilities["tools"] = JsonValue::object();
+        result["capabilities"] = capabilities;
+        auto info = JsonValue::object();
+        info["name"] = "revenant-emulator";
+        info["version"] = "1";
+        result["serverInfo"] = info;
+        return response(*id, result);
+    }
+    if (name == "ping")
+        return response(*id, JsonValue::object());
+    if (name == "tools/list")
+        return response(*id, tool_list());
+    if (name == "tools/call") {
+        try {
+            return response(*id, call_tool(params));
+        } catch (const std::exception& error) {
+            return response(*id, text_content(error.what(), true));
+        }
+    }
+    return error_response(*id, error_method_not_found, "unknown method " + name);
+}
+
+}
+
+int run_mcp_server()
+{
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (line.empty())
+            continue;
+        const auto request = JsonValue::parse(line);
+        std::string output;
+        if (!request || !request->is_object()) {
+            output = error_response(JsonValue { }, -32700, "parse error").dump();
+        } else {
+            const auto reply = handle(*request);
+            if (!reply)
+                continue;
+            output = reply->dump();
+        }
+        std::cout << output << '\n' << std::flush;
+    }
+    return 0;
+}
+
+}

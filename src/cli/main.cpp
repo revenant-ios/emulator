@@ -1,0 +1,450 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Command-line client of the emulator sessions: list, start, stop and act on sessions, and serve them to agents.
+
+#include "cli/mcp.hpp"
+#include "session_client/client.hpp"
+#include "session_protocol/session_registry.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+using emulator::client::ClientError;
+using emulator::client::Connection;
+using emulator::protocol::JsonValue;
+using emulator::protocol::SessionRecord;
+
+constexpr int exit_ok = 0;
+constexpr int exit_failed = 1;
+constexpr int exit_usage = 2;
+constexpr int exit_no_session = 3;
+constexpr int exit_timeout = 4;
+constexpr int exit_system = 5;
+
+struct UsageError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+struct Arguments {
+    std::vector<std::string> positional;
+    std::map<std::string, std::string> options;
+    std::vector<std::string> flags;
+
+    [[nodiscard]] bool flag(const std::string& name) const
+    {
+        for (const auto& item : flags) {
+            if (item == name)
+                return true;
+        }
+        return false;
+    }
+    [[nodiscard]] std::optional<std::string> option(const std::string& name) const
+    {
+        const auto found = options.find(name);
+        if (found == options.end())
+            return std::nullopt;
+        return found->second;
+    }
+};
+
+const std::vector<std::string> value_options {
+    "--session", "--sessions-folder", "--timeout", "--count", "--hold-ms", "--duration-ms", "--steps",
+    "--label", "--device", "--firmware", "--rootfs", "--time-scale", "--network", "--graphics",
+    "--cache-folder", "--application-folder", "--emulator", "--firmware-folder", "--for", "--timeout-ms",
+};
+
+Arguments parse_arguments(int argc, char** argv, int first)
+{
+    Arguments result;
+    for (int index = first; index < argc; ++index) {
+        const std::string item = argv[index];
+        if (item == "--json") {
+            result.flags.push_back(item);
+        } else if (item.starts_with("--")) {
+            bool known = false;
+            for (const auto& option : value_options) {
+                if (option == item)
+                    known = true;
+            }
+            if (!known)
+                throw UsageError { "unknown option " + item };
+            if (index + 1 >= argc)
+                throw UsageError { item + " needs a value" };
+            result.options[item] = argv[++index];
+        } else {
+            result.positional.push_back(item);
+        }
+    }
+    return result;
+}
+
+std::chrono::milliseconds timeout_of(const Arguments& arguments, std::int64_t default_seconds)
+{
+    if (const auto value = arguments.option("--timeout")) {
+        const auto seconds = std::stod(*value);
+        if (!(seconds > 0))
+            throw UsageError { "--timeout must be a positive number of seconds" };
+        return std::chrono::milliseconds { static_cast<std::int64_t>(seconds * 1000.0) };
+    }
+    return std::chrono::milliseconds { default_seconds * 1000 };
+}
+
+std::filesystem::path sessions_folder_of(const Arguments& arguments)
+{
+    if (const auto value = arguments.option("--sessions-folder"))
+        return *value;
+    return emulator::protocol::default_sessions_folder();
+}
+
+SessionRecord select_session(const Arguments& arguments)
+{
+    const auto selector = arguments.option("--session").value_or("");
+    const auto found = emulator::client::find_session(sessions_folder_of(arguments), selector);
+    if (!found)
+        throw ClientError { selector.empty() ? "no session is running" : "no session matches " + selector };
+    return *found;
+}
+
+void print_json(const JsonValue& value)
+{
+    std::cout << value.dump() << '\n';
+}
+
+int report_reply(const JsonValue& reply, bool json)
+{
+    if (json) {
+        print_json(reply);
+    } else if (const auto* records = reply.find("records"); records && records->as_array()) {
+        for (const auto& record : *records->as_array()) {
+            if (record.as_string())
+                std::cout << *record.as_string() << '\n';
+        }
+    }
+    const auto* ok = reply.find("ok");
+    if (ok && ok->as_bool() == true)
+        return exit_ok;
+    const auto* error = reply.find("error");
+    std::cerr << "error: " << (error && error->as_string() ? *error->as_string() : std::string { "the session refused the command" }) << '\n';
+    return exit_failed;
+}
+
+JsonValue arguments_of(const Arguments& arguments, std::initializer_list<std::pair<const char*, const char*>> names)
+{
+    auto object = JsonValue::object();
+    for (const auto& [option, key] : names) {
+        if (const auto value = arguments.option(option)) {
+            try {
+                object[key] = std::stod(*value);
+            } catch (const std::logic_error&) {
+                object[key] = *value;
+            }
+        }
+    }
+    return object;
+}
+
+int run_operation(const std::string& operation, const Arguments& arguments, JsonValue args)
+{
+    const auto record = select_session(arguments);
+    auto connection = Connection::open(record.socket, timeout_of(arguments, 10));
+    const auto reply = emulator::client::execute(*connection, operation, args, timeout_of(arguments, 30));
+    if (operation == "settle") {
+        if (arguments.flag("--json"))
+            print_json(reply);
+        else
+            std::cout << "settled\n";
+        return exit_ok;
+    }
+    return report_reply(reply, arguments.flag("--json"));
+}
+
+int command_list(const Arguments& arguments)
+{
+    const auto sessions = emulator::protocol::list_sessions(sessions_folder_of(arguments));
+    if (arguments.flag("--json")) {
+        auto array = JsonValue::array();
+        for (const auto& session : sessions)
+            array.push_back(emulator::protocol::session_record_to_json(session));
+        print_json(array);
+        return exit_ok;
+    }
+    if (sessions.empty()) {
+        std::cout << "no session is running\n";
+        return exit_ok;
+    }
+    std::cout << "ID\tDEVICE\tRELEASE\tUPTIME-S\tLABEL\n";
+    const auto now_ms = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count());
+    for (const auto& session : sessions) {
+        const auto uptime_seconds = now_ms > session.started_ms ? (now_ms - session.started_ms) / 1000U : 0U;
+        std::cout << session.id << '\t' << session.device << '\t' << session.release << '\t'
+                  << uptime_seconds << '\t' << session.label << '\n';
+    }
+    return exit_ok;
+}
+
+int command_start(const Arguments& arguments)
+{
+    const auto firmware = arguments.option("--firmware").value_or("");
+    std::filesystem::path rootfs;
+    std::string device = arguments.option("--device").value_or("");
+    if (const auto explicit_rootfs = arguments.option("--rootfs")) {
+        rootfs = *explicit_rootfs;
+    } else if (!firmware.empty()) {
+        const auto separator = firmware.find('/');
+        if (separator == std::string::npos)
+            throw UsageError { "--firmware takes DEVICE/RELEASE" };
+        device = firmware.substr(0, separator);
+        rootfs = emulator::client::firmware_rootfs(device, firmware.substr(separator + 1U),
+            arguments.option("--firmware-folder")
+                ? std::optional<std::filesystem::path> { *arguments.option("--firmware-folder") }
+                : std::nullopt);
+    } else {
+        throw UsageError { "start needs --firmware DEVICE/RELEASE or --rootfs PATH" };
+    }
+    if (device.empty())
+        throw UsageError { "start needs --device" };
+    const auto sessions_folder = sessions_folder_of(arguments);
+    auto settings = emulator::client::load_settings(emulator::client::default_settings_file());
+    emulator::client::LaunchOptions options;
+    options.emulator_program = settings.emulator_program.value_or(emulator::client::bundled_emulator_program());
+    options.device = device;
+    options.firmware_rootfs = rootfs;
+    options.runs_folder = sessions_folder.parent_path() / "runs.noindex";
+    options.sessions_folder = sessions_folder;
+    options.cache_folder = arguments.option("--cache-folder")
+        ? std::filesystem::path { *arguments.option("--cache-folder") }
+        : settings.cache_folder;
+    options.label = arguments.option("--label").value_or("");
+    options.time_scale = arguments.option("--time-scale") ? std::stod(*arguments.option("--time-scale")) : settings.time_scale;
+    options.network = arguments.option("--network").value_or(settings.network);
+    options.graphics = arguments.option("--graphics").value_or(settings.graphics);
+    const auto timeout = timeout_of(arguments, 120);
+    const auto launched = emulator::client::launch_session(options);
+    const auto record = emulator::client::wait_for_announcement(sessions_folder, launched.pid, timeout);
+    if (arguments.flag("--json")) {
+        auto result = emulator::protocol::session_record_to_json(record);
+        result["run_folder"] = launched.run_folder.string();
+        print_json(result);
+    } else {
+        std::cout << record.id << '\n';
+    }
+    return exit_ok;
+}
+
+int command_stop(const Arguments& arguments)
+{
+    const auto record = select_session(arguments);
+    emulator::client::stop_session(record, timeout_of(arguments, 60));
+    if (arguments.flag("--json")) {
+        auto result = JsonValue::object();
+        result["stopped"] = record.id;
+        print_json(result);
+    } else {
+        std::cout << "stopped " << record.id << '\n';
+    }
+    return exit_ok;
+}
+
+int command_log(const Arguments& arguments)
+{
+    const auto record = select_session(arguments);
+    auto connection = Connection::open(record.socket, timeout_of(arguments, 10));
+    if (!arguments.flag("--follow")) {
+        auto args = JsonValue::object();
+        if (const auto count = arguments.option("--count"))
+            args["count"] = std::stod(*count);
+        return run_operation("log", arguments, args);
+    }
+    connection->request("subscribe log", timeout_of(arguments, 10));
+    const auto duration = arguments.option("--for")
+        ? std::chrono::milliseconds { static_cast<std::int64_t>(std::stod(*arguments.option("--for")) * 1000.0) }
+        : std::chrono::milliseconds { 0 };
+    const auto end = std::chrono::steady_clock::now() + duration;
+    while (duration.count() == 0 || std::chrono::steady_clock::now() < end) {
+        const auto event = connection->next_event(std::chrono::milliseconds { 200 });
+        if (!event)
+            continue;
+        const auto* type = event->find("type");
+        if (type && type->as_string() && *type->as_string() == "closed")
+            return exit_ok;
+        if (type && type->as_string() && *type->as_string() == "record" && event->find("text")->as_string()) {
+            if (arguments.flag("--json"))
+                print_json(*event);
+            else
+                std::cout << *event->find("text")->as_string() << '\n';
+        }
+    }
+    return exit_ok;
+}
+
+int command_firmware(const Arguments& arguments)
+{
+    const auto firmware = emulator::client::installed_firmware(arguments.option("--firmware-folder")
+        ? std::optional<std::filesystem::path> { *arguments.option("--firmware-folder") }
+        : std::nullopt);
+    if (arguments.flag("--json")) {
+        auto array = JsonValue::array();
+        for (const auto& item : firmware) {
+            auto entry = JsonValue::object();
+            entry["device"] = item.device;
+            entry["release"] = item.release;
+            entry["build"] = item.build;
+            entry["state"] = "installed";
+            entry["rootfs"] = item.rootfs.string();
+            entry["owned_by_application"] = item.owned_by_application;
+            array.push_back(entry);
+        }
+        print_json(array);
+        return exit_ok;
+    }
+    if (firmware.empty()) {
+        std::cout << "no firmware is installed on this Mac\n";
+        return exit_ok;
+    }
+    std::string previous;
+    for (const auto& item : firmware) {
+        if (item.device != previous) {
+            std::cout << item.device << '\n';
+            previous = item.device;
+        }
+        std::cout << "  [installed] " << item.release << (item.build.empty() ? "" : " (" + item.build + ")")
+                  << '\t' << item.rootfs.string() << '\n';
+    }
+    return exit_ok;
+}
+
+void usage()
+{
+    std::cerr <<
+        "usage: revenant-emulator COMMAND [options]\n"
+        "  list [--json]\n"
+        "  start (--firmware DEVICE/RELEASE | --rootfs PATH) [--device ID] [--label TEXT]\n"
+        "        [--time-scale N] [--network host|isolated|loopback] [--graphics software|vulkan|auto]\n"
+        "        [--cache-folder DIR] [--timeout SECONDS] [--json]\n"
+        "  stop [--session SEL] [--timeout SECONDS]\n"
+        "  screenshot [--session SEL] PATH\n"
+        "  status | home | lock [--hold-ms N] | unlock | volume-up | volume-down [--session SEL]\n"
+        "  tap X Y [--hold-ms N] | drag X1 Y1 X2 Y2 [--duration-ms N] [--steps N]\n"
+        "  button home|lock|volume-up|volume-down [--hold-ms N]\n"
+        "  processes [FILTER] | threads PROCESS\n"
+        "  log [--count N] [--follow [--for SECONDS]]\n"
+        "  settle [--timeout SECONDS]\n"
+        "  firmware list [--json]\n"
+        "  mcp                      serve the operations to an agent over stdio (JSON-RPC)\n"
+        "  every command takes --session SEL (id, pid or label; optional when one session runs),\n"
+        "  --sessions-folder DIR and --json. exit: 0 ok, 1 refused, 2 usage, 3 no session, 4 timeout, 5 system\n";
+}
+
+}
+
+int main(int argc, char** argv)
+{
+    if (argc < 2) {
+        usage();
+        return exit_usage;
+    }
+    const std::string command = argv[1];
+    try {
+        const auto arguments = parse_arguments(argc, argv, 2);
+        if (command == "list")
+            return command_list(arguments);
+        if (command == "start")
+            return command_start(arguments);
+        if (command == "stop")
+            return command_stop(arguments);
+        if (command == "log")
+            return command_log(arguments);
+        if (command == "screenshot") {
+            if (arguments.positional.size() != 1)
+                throw UsageError { "screenshot takes one absolute PATH" };
+            auto args = JsonValue::object();
+            args["path"] = arguments.positional.front();
+            return run_operation("screenshot", arguments, args);
+        }
+        if (command == "status" || command == "home" || command == "unlock" || command == "volume-up" ||
+            command == "volume-down")
+            return run_operation(command, arguments, JsonValue::object());
+        if (command == "lock") {
+            auto args = arguments_of(arguments, { { "--hold-ms", "hold_ms" } });
+            return run_operation("lock", arguments, args);
+        }
+        if (command == "tap") {
+            if (arguments.positional.size() != 2)
+                throw UsageError { "tap takes X Y" };
+            auto args = arguments_of(arguments, { { "--hold-ms", "hold_ms" } });
+            args["x"] = std::stod(arguments.positional[0]);
+            args["y"] = std::stod(arguments.positional[1]);
+            return run_operation("tap", arguments, args);
+        }
+        if (command == "drag") {
+            if (arguments.positional.size() != 4)
+                throw UsageError { "drag takes X1 Y1 X2 Y2" };
+            auto args = arguments_of(arguments, { { "--duration-ms", "duration_ms" }, { "--steps", "steps" } });
+            args["x1"] = std::stod(arguments.positional[0]);
+            args["y1"] = std::stod(arguments.positional[1]);
+            args["x2"] = std::stod(arguments.positional[2]);
+            args["y2"] = std::stod(arguments.positional[3]);
+            return run_operation("drag", arguments, args);
+        }
+        if (command == "button") {
+            if (arguments.positional.size() != 1)
+                throw UsageError { "button takes home, lock, volume-up or volume-down" };
+            auto args = arguments_of(arguments, { { "--hold-ms", "hold_ms" } });
+            args["button"] = arguments.positional.front();
+            return run_operation("button", arguments, args);
+        }
+        if (command == "processes") {
+            auto args = JsonValue::object();
+            if (!arguments.positional.empty())
+                args["filter"] = arguments.positional.front();
+            return run_operation("processes", arguments, args);
+        }
+        if (command == "threads") {
+            if (arguments.positional.size() != 1)
+                throw UsageError { "threads takes PROCESS" };
+            auto args = JsonValue::object();
+            args["process"] = arguments.positional.front();
+            return run_operation("threads", arguments, args);
+        }
+        if (command == "settle") {
+            auto args = arguments_of(arguments, { { "--timeout", "timeout_ms" } });
+            if (const auto timeout = arguments.option("--timeout"))
+                args["timeout_ms"] = std::stod(*timeout) * 1000.0;
+            return run_operation("settle", arguments, args);
+        }
+        if (command == "firmware") {
+            if (arguments.positional.size() != 1 || arguments.positional.front() != "list")
+                throw UsageError { "firmware takes list" };
+            return command_firmware(arguments);
+        }
+        if (command == "mcp")
+            return revenant_emulator::run_mcp_server();
+        usage();
+        return exit_usage;
+    } catch (const UsageError& error) {
+        std::cerr << "usage: " << error.what() << '\n';
+        return exit_usage;
+    } catch (const ClientError& error) {
+        std::cerr << "error: " << error.what() << '\n';
+        const std::string text = error.what();
+        if (text.find("did not") != std::string::npos || text.find("no reply") != std::string::npos)
+            return exit_timeout;
+        if (text.find("no session") != std::string::npos || text.find("more than one") != std::string::npos)
+            return exit_no_session;
+        return text.find("cannot") != std::string::npos ? exit_system : exit_failed;
+    } catch (const std::exception& error) {
+        std::cerr << "error: " << error.what() << '\n';
+        return exit_system;
+    }
+}
