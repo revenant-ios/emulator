@@ -41,4 +41,8 @@ target("emulator")
             local driver = path.join(target:pkg("swiftshader"):installdir(), "lib", "libvk_swiftshader.dylib")
             os.cp(driver, path.join(target:targetdir(), path.filename(driver)), {copy_if_different = true})
         end)
+        after_install(function (target)
+            local driver = path.join(target:pkg("swiftshader"):installdir(), "lib", "libvk_swiftshader.dylib")
+            os.cp(driver, path.join(target:installdir("bin"), path.filename(driver)))
+        end)
     end
