@@ -6,5 +6,5 @@ SPDX-PackageDownloadLocation = "https://github.com/revenant-ios/emulator"
 [[annotations]]
 path = "**"
 precedence = "closest"
-SPDX-FileCopyrightText = "2026 kern0x1b"
+SPDX-FileCopyrightText = ["2026 MC-XiaoXiao and the iLEmu contributors", "2026 kern0x1b"]
 SPDX-License-Identifier = "MPL-2.0"

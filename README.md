@@ -16,6 +16,10 @@ xmake test -P .
 
 Requirements, options and how to boot a root filesystem are in [build, run and test](docs/guides/build-and-test.md). Every document is listed in [the documentation index](docs/README.md). Revenant, [github.com/revenant-ios/revenant](https://github.com/revenant-ios/revenant), runs this repository as its package `emulator` for `xmake emulate`; the commit it pins is in the toolchain's `packages/e/emulator/xmake.lua`.
 
+## Origin
+
+The emulator is based on [iLEmu](https://github.com/MC-XiaoXiao/iLEmu) by MC-XiaoXiao and its contributors.
+
 ## License
 
 MPL-2.0. The licence text is in [LICENSE](LICENSE), and [the notice](docs/reference/notice.md) holds the notices to ship with a binary.
