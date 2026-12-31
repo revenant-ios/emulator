@@ -110,6 +110,8 @@ struct Firmware {
     const std::string& release, const std::optional<std::filesystem::path>& application_folder = std::nullopt);
 
 [[nodiscard]] std::vector<std::string> list_devices(const std::filesystem::path& emulator_program);
+[[nodiscard]] std::optional<std::string> capture_output(const std::filesystem::path& program,
+    const std::vector<std::string>& arguments);
 
 struct DeviceName {
     std::string identifier;

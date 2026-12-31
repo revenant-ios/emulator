@@ -778,6 +778,15 @@ std::string device_display_name(std::string_view identifier)
     return std::string { identifier };
 }
 
+std::optional<std::string> capture_output(const std::filesystem::path& program,
+    const std::vector<std::string>& arguments)
+{
+    const auto output = run_capture(program, arguments);
+    if (output.status != 0)
+        return std::nullopt;
+    return output.text;
+}
+
 std::vector<std::string> list_devices(const std::filesystem::path& emulator_program)
 {
     const auto output = run_capture(emulator_program, { "profile", "--list" });

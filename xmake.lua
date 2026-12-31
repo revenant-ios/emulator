@@ -198,3 +198,10 @@ target("emulator_device_names_test")
     add_deps("emulator_session_client")
     add_tests("device_names")
 
+target("emulator_macho_encryption_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/macho_encryption_test.cpp")
+    add_deps("emulator_session_client")
+    add_tests("macho_encryption")
+

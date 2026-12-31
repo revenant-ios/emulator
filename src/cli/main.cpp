@@ -6,6 +6,7 @@
 
 #include "cli/mcp.hpp"
 #include "session_client/client.hpp"
+#include "session_client/package.hpp"
 #include "session_protocol/session_registry.hpp"
 
 #include <chrono>
@@ -297,6 +298,76 @@ int command_log(const Arguments& arguments)
     return exit_ok;
 }
 
+std::string package_kind_name(emulator::client::PackageKind kind)
+{
+    switch (kind) {
+    case emulator::client::PackageKind::Application:
+        return "application";
+    case emulator::client::PackageKind::Ipa:
+        return "ipa";
+    case emulator::client::PackageKind::Deb:
+        return "deb";
+    case emulator::client::PackageKind::Unknown:
+        break;
+    }
+    return "unknown";
+}
+
+std::string encryption_text(const std::optional<bool>& encrypted)
+{
+    if (!encrypted)
+        return "unknown";
+    return *encrypted ? "yes" : "no";
+}
+
+emulator::client::PackageInfo package_argument(const Arguments& arguments)
+{
+    if (arguments.positional.size() != 1)
+        throw UsageError { "takes one package: an .ipa file, a .deb file or an .app folder" };
+    const auto info = emulator::client::inspect_package(arguments.positional.front());
+    if (info.kind == emulator::client::PackageKind::Unknown)
+        throw ClientError { "not an IPA, DEB or application folder: " + arguments.positional.front() };
+    return info;
+}
+
+int command_inspect(const Arguments& arguments)
+{
+    const auto info = package_argument(arguments);
+    if (arguments.flag("--json")) {
+        auto object = JsonValue::object();
+        object["kind"] = package_kind_name(info.kind);
+        object["bundle_identifier"] = info.bundle_identifier;
+        object["display_name"] = info.display_name;
+        object["version"] = info.version;
+        object["encrypted"] = info.encrypted ? JsonValue { *info.encrypted } : JsonValue { };
+        print_json(object);
+        return exit_ok;
+    }
+    std::cout << "kind: " << package_kind_name(info.kind) << '\n';
+    if (!info.bundle_identifier.empty())
+        std::cout << "bundle identifier: " << info.bundle_identifier << '\n';
+    if (!info.display_name.empty())
+        std::cout << "name: " << info.display_name << '\n';
+    if (!info.version.empty())
+        std::cout << "version: " << info.version << '\n';
+    std::cout << "encrypted: " << encryption_text(info.encrypted) << '\n';
+    return exit_ok;
+}
+
+int command_install(const Arguments& arguments)
+{
+    const auto info = package_argument(arguments);
+    if (info.encrypted && *info.encrypted) {
+        std::cerr << "error: " << info.display_name << " is an App Store app: its executable is encrypted with "
+                  << "FairPlay, and it cannot run on the emulator. Use a decrypted copy of the app.\n";
+        return exit_failed;
+    }
+    select_session(arguments);
+    std::cerr << "error: installing into a running session is not available yet: the control protocol "
+                 "cannot run the guest's installer (installd), and the emulator has no command for it\n";
+    return exit_failed;
+}
+
 int command_devices(const Arguments& arguments)
 {
     if (arguments.flag("--json")) {
@@ -370,6 +441,8 @@ void usage()
         "  log [--count N] [--follow [--for SECONDS]]\n"
         "  settle [--timeout SECONDS]\n"
         "  devices [--json]\n"
+        "  inspect PACKAGE [--json]   an .ipa, .deb or .app: kind, identifier, version, encryption\n"
+        "  install PACKAGE [--session SEL]   refused with the reason until the guest installer is reachable\n"
         "  firmware list [--json]\n"
         "  mcp                      serve the operations to an agent over stdio (JSON-RPC)\n"
         "  every command takes --session SEL (id, pid or label; optional when one session runs),\n"
@@ -455,6 +528,10 @@ int main(int argc, char** argv)
         }
         if (command == "devices")
             return command_devices(arguments);
+        if (command == "inspect")
+            return command_inspect(arguments);
+        if (command == "install")
+            return command_install(arguments);
         if (command == "firmware") {
             if (arguments.positional.size() != 1 || arguments.positional.front() != "list")
                 throw UsageError { "firmware takes list" };
