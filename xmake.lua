@@ -114,7 +114,7 @@ add_rules("emulator.module")
 
 includes("src/mach", "src/foundation", "src/device_state", "src/filesystem", "src/network", "src/storage",
          "src/telephony", "src/media", "src/bluetooth", "src/crypto", "src/graphics", "src/kernel", "src/debug",
-         "src/host", "src/runtime", "src/app", "src/glsl")
+         "src/host", "src/runtime", "src/app", "src/glsl", "src/session_protocol")
 
 target("emulator_io_proc_timeline_test")
     set_kind("binary")
@@ -177,5 +177,16 @@ target("emulator_shared_file_clone_test")
     add_tests("shared_file_clone")
     on_test(function (target, opt)
         opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("shared-file-clone")}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
+
+target("emulator_session_protocol_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/session_protocol_test.cpp")
+    add_deps("emulator_session_protocol")
+    add_tests("session_protocol")
+    on_test(function (target, opt)
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("session-protocol")}
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
