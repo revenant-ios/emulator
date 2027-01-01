@@ -239,6 +239,19 @@ target("emulator_setup_version_test")
     add_deps("emulator_session_client")
     add_tests("setup_version")
 
+target("emulator_settle_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/settle_test.cpp")
+    add_deps("emulator_session_client", "revenant-session")
+    add_tests("settle")
+    on_test(function (target, opt)
+        local project = import("core.project.project")
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("settle"),
+                       path.absolute(project.target("revenant-session"):targetfile())}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
+
 target("emulator_launch_test")
     set_kind("binary")
     set_default(false)

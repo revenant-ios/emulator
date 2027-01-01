@@ -59,7 +59,6 @@ constexpr std::size_t maximum_child_line_bytes = 1024U * 1024U;
 constexpr int listen_backlog = 8;
 constexpr std::int64_t quit_grace_ms = 20000;
 constexpr std::int64_t settle_quiet_ms = 2000;
-constexpr std::int64_t settle_timeout_ms = 120'000;
 constexpr std::int64_t frame_check_ms = 50;
 constexpr std::size_t maximum_frame_rate = 30;
 constexpr std::string_view control_prefix { "[control]" };
@@ -129,6 +128,7 @@ JsonValue reply_envelope(const std::string& request_id)
 struct Options {
     std::filesystem::path sessions_folder;
     std::filesystem::path run_folder;
+    std::int64_t settle_timeout_ms { 120'000 };
     std::string label;
     std::string device;
     std::string release;
@@ -171,6 +171,7 @@ Options parse_options(int argc, char** argv)
     options.label = optional("--label");
     options.device = optional("--device");
     options.release = optional("--release");
+    options.settle_timeout_ms = values.contains("--settle-timeout-ms") ? std::stoll(values["--settle-timeout-ms"]) : options.settle_timeout_ms;
     options.time_scale = values.contains("--time-scale") ? std::stod(values["--time-scale"]) : 1.0;
     options.network = optional("--network");
     options.graphics = optional("--graphics");
@@ -632,7 +633,7 @@ private:
     {
         if (!settle_)
             return;
-        if (now_ms() - settle_->started_ms > settle_timeout_ms) {
+        if (now_ms() - settle_->started_ms > options_.settle_timeout_ms) {
             const auto marker = "[transition] settle-timeout id=" + settle_->id;
             broadcast_record(marker, settle_->client);
             settle_.reset();

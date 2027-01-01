@@ -614,6 +614,9 @@ JsonValue execute(Connection& connection, std::string_view operation, const Json
                 continue;
             if (*event->find("type")->as_string() == "closed")
                 throw ClientError { "the session closed while settling" };
+            if (*event->find("type")->as_string() == "record" && event->find("text") && event->find("text")->as_string() &&
+                *event->find("text")->as_string() == "[transition] settle-timeout id=" + id)
+                throw ClientError { "the display did not settle before the session's deadline" };
             if (*event->find("type")->as_string() == "record" && event->find("text") &&
                 event->find("text")->as_string() && *event->find("text")->as_string() == marker) {
                 auto result = JsonValue::object();
