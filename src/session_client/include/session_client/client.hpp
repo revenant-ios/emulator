@@ -95,6 +95,14 @@ struct LaunchResult {
 };
 
 [[nodiscard]] LaunchResult launch_session(const LaunchOptions& options);
+void check_control_text(std::string_view name, std::string_view text);
+
+struct StartedSession {
+    SessionRecord record;
+    std::filesystem::path run_folder;
+};
+
+[[nodiscard]] StartedSession start_session(const LaunchOptions& options, std::chrono::milliseconds timeout, bool unlock);
 void unlock_after_boot(const SessionRecord& record, std::chrono::milliseconds timeout);
 [[nodiscard]] SessionRecord wait_for_announcement(const std::filesystem::path& sessions_folder,
     pid_t pid, std::chrono::milliseconds timeout);

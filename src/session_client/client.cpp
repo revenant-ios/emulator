@@ -40,6 +40,15 @@
 #include "session_protocol/session_registry.hpp"
 
 namespace emulator::client {
+
+void check_control_text(std::string_view name, std::string_view text)
+{
+    for (const auto character : text) {
+        if (static_cast<unsigned char>(character) < 0x20 || character == 0x7f)
+            throw ClientError { "argument " + std::string { name } + " holds a control character, so it is refused" };
+    }
+}
+
 namespace {
 
     using Clock = std::chrono::steady_clock;
@@ -302,6 +311,7 @@ namespace {
         if (argument.kind == ArgumentKind::Text) {
             if (!value->as_string())
                 throw ClientError { "argument " + argument.name + " must be text" };
+            check_control_text(argument.name, *value->as_string());
             return *value->as_string();
         }
         const auto number = value->as_number();
