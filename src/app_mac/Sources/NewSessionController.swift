@@ -236,7 +236,7 @@ final class NewSessionController: NSWindowController {
     }
 
     private func start(_ row: FirmwareRow) {
-        guard !busy, row.item.state == .installed else { return }
+        guard !busy, row.item.state == .installed, row.item.startable else { return }
         setBusy("Starting \(DeviceNames.name(for: row.item.device))…")
         let arguments: [String: Any] = [
             "device": row.item.device,
@@ -332,20 +332,27 @@ final class ReleaseRow: NSView {
         fatalError("ReleaseRow is created in code only")
     }
 
+    private var startable: Bool {
+        row.item.state == .installed && row.item.startable
+    }
+
     func update(row: FirmwareRow) {
         self.row = row
         let presentation = row.item.state.presentation
         title.stringValue = "iOS \(row.item.release)"
+        title.textColor = row.item.startable ? .labelColor : .secondaryLabelColor
         mark.image = NSImage(systemSymbolName: presentation.symbol, accessibilityDescription: presentation.text)
         mark.toolTip = presentation.text + (row.item.build.isEmpty ? "" : ", build \(row.item.build)")
+            + (row.item.startable ? "" : ", the emulator cannot start this device")
         switch row.size {
         case .unknown, .calculating: size.stringValue = ""
         case .bytes(let bytes): size.stringValue = Format.size(bytes)
         case .failed(let message): size.stringValue = message
         }
         setAccessibilityElement(true)
-        setAccessibilityLabel("iOS \(row.item.release), \(presentation.text), \(size.stringValue)")
-        setAccessibilityRole(row.item.state == .installed ? .button : .group)
+        setAccessibilityLabel("iOS \(row.item.release), \(presentation.text), \(size.stringValue)"
+            + (row.item.startable ? "" : ", the emulator cannot start this device"))
+        setAccessibilityRole(startable ? .button : .group)
         needsLayout = true
         needsDisplay = true
     }
@@ -357,8 +364,11 @@ final class ReleaseRow: NSView {
     override func layout() {
         super.layout()
         title.frame = NSRect(x: 10, y: 6, width: 130, height: 18)
-        mark.frame = NSRect(x: 150, y: 8, width: 14, height: 14)
-        size.frame = NSRect(x: bounds.width - 170, y: 6, width: 160, height: 18)
+        size.sizeToFit()
+        let sizeWidth = min(size.frame.width, 160)
+        let sizeX = bounds.width - 10 - sizeWidth
+        size.frame = NSRect(x: sizeX, y: 6, width: sizeWidth, height: 18)
+        mark.frame = NSRect(x: sizeX - 10 - 14, y: 8, width: 14, height: 14)
     }
 
     override func updateTrackingAreas() {
@@ -378,19 +388,19 @@ final class ReleaseRow: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard hovering, row.item.state == .installed else { return }
+        guard hovering, startable else { return }
         NSColor.quaternaryLabelColor.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard enabledForStart, row.item.state == .installed else { return }
+        guard enabledForStart, startable else { return }
         onStart?(row)
     }
 }
 
 enum FirmwareImport {
-    static func install(from folder: URL, into applicationFolder: String) throws -> FirmwareItem {
+    static func install(from folder: URL, into applicationFolder: String) throws -> (device: String, release: String) {
         let fileManager = FileManager.default
         let rootfs = folder.appendingPathComponent("rootfs", isDirectory: true)
         var isDirectory: ObjCBool = false
@@ -419,8 +429,6 @@ enum FirmwareImport {
         }
         try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         try fileManager.copyItem(at: folder, to: destination)
-        return FirmwareItem(device: device, release: release, build: parts.count > 1 ? parts[1] : "",
-                            rootfs: destination.appendingPathComponent("rootfs").path,
-                            state: .installed, ownedByApplication: true)
+        return (device, release)
     }
 }

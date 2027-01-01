@@ -81,14 +81,16 @@ struct FirmwareItem {
     let rootfs: String
     let state: FirmwareState
     let ownedByApplication: Bool
+    let startable: Bool
 
-    init(device: String, release: String, build: String, rootfs: String, state: FirmwareState, ownedByApplication: Bool) {
+    init(device: String, release: String, build: String, rootfs: String, state: FirmwareState, ownedByApplication: Bool, startable: Bool) {
         self.device = device
         self.release = release
         self.build = build
         self.rootfs = rootfs
         self.state = state
         self.ownedByApplication = ownedByApplication
+        self.startable = startable
     }
 
     init?(_ json: [String: Any]) {
@@ -102,7 +104,8 @@ struct FirmwareItem {
         default: state = .failed(message: "unknown state")
         }
         self.init(device: device, release: release, build: json.text("build") ?? "", rootfs: rootfs,
-                  state: state, ownedByApplication: json.flag("owned_by_application") ?? false)
+                  state: state, ownedByApplication: json.flag("owned_by_application") ?? false,
+                  startable: json.flag("startable") ?? false)
     }
 }
 
