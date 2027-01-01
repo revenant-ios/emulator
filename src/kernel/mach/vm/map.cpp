@@ -11,12 +11,15 @@
 #include "kernel/kernel.hpp"
 
 #include "kernel/darwin_abi.hpp"
+#include "kernel/guest_vm_range.hpp"
 #include "mach/mig_wire_abi.hpp"
 #include "mach/vm_map_mig_ids.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <span>
 #include <string>
 
@@ -41,7 +44,7 @@ namespace {
     constexpr std::uint32_t vm_protection_is_mask = 0x40U;
     constexpr std::uint32_t vm_flags_user_map =
         0x00000001U | 0x00000002U | 0x00000010U | 0x00070000U |
-        0xff000000U;
+        0xff000000U | darwin::mach::vm_flags_overwrite;
 
     [[nodiscard]] MemoryPermission memory_permissions(std::uint32_t protection)
     {
@@ -176,10 +179,13 @@ bool CompatibilityKernel::dispatch_mach_vm_map_message(
             memory_, default_dynamic_base, *size, alignment_mask)
                        .value_or(0);
     }
+    const auto overwrite = overwrites_guest_range(*flags);
     if (result == kern_success &&
         (*address == 0 || *address % AddressSpace::page_size != 0 ||
             (*address & alignment_mask) != 0U ||
-            guest_region_overlaps(memory_, *address, *size))) {
+            static_cast<std::uint64_t>(*address) + *size >
+                (std::uint64_t { 1 } << 32U) ||
+            (!overwrite && guest_region_overlaps(memory_, *address, *size)))) {
         result = kern_no_space;
     }
 
@@ -212,13 +218,24 @@ bool CompatibilityKernel::dispatch_mach_vm_map_message(
                 const auto mode =
                     *copy != 0 ? AddressSpace::PageMappingMode::CopyOnWrite
                                : AddressSpace::PageMappingMode::Shared;
-                map_ok = memory_.map_page_backings(*address, *size,
-                    memory_permissions(effective_protection), pages, mode);
+                if (std::any_of(pages.begin(), pages.end(),
+                        [](const auto& page) { return !page; })) {
+                    result = kern_invalid_argument;
+                } else if (overwrite && !unmap_memory(cpu, *address, *size)) {
+                    result = kern_no_space;
+                } else {
+                    map_ok = memory_.map_page_backings(*address, *size,
+                        memory_permissions(effective_protection), pages, mode);
+                }
             }
         }
     } else if (result == kern_success) {
-        map_ok = memory_.map(
-            *address, *size, memory_permissions(effective_protection));
+        if (overwrite && !unmap_memory(cpu, *address, *size)) {
+            result = kern_no_space;
+        } else {
+            map_ok = memory_.map(
+                *address, *size, memory_permissions(effective_protection));
+        }
     }
     if (result == kern_success && !map_ok)
         result = kern_no_space;

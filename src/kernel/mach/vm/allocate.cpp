@@ -12,6 +12,7 @@
 #include "kernel/kernel.hpp"
 
 #include "kernel/darwin_abi.hpp"
+#include "kernel/guest_vm_range.hpp"
 #include "mach/mig_wire_abi.hpp"
 #include "mach/vm_map_mig_ids.hpp"
 
@@ -61,6 +62,8 @@ bool CompatibilityKernel::dispatch_mach_vm_allocate_message(
             .value_or(0);
     const auto allocation =
         allocate_guest_vm_region(memory_, requested_address, size, flags);
+    if (allocation.executable_replaced)
+        invalidate_replaced_code(cpu, allocation.address, size);
 
     const std::array<std::uint32_t, reply_size / sizeof(std::uint32_t)> reply {
         darwin::mig_wire::message_bits(

@@ -15,6 +15,7 @@
 #include "network/darwin_network_abi.hpp"
 #include "kernel/darwin_resource_abi.hpp"
 #include "network/darwin_route_socket.hpp"
+#include "kernel/guest_vm_range.hpp"
 #include "kernel/kernel.hpp"
 #include "kernel/kernel_clock.hpp"
 #include "kernel/kernel_iokit.hpp"
@@ -128,6 +129,17 @@ namespace mach_support {
                 memory, default_dynamic_base, size, alignment_mask)
                           .value_or(0U);
         }
+        bool executable_replaced = false;
+        if (overwrites_guest_range(flags) && address != 0U && size != 0U &&
+            address % AddressSpace::page_size == 0U &&
+            (address & alignment_mask) == 0U &&
+            static_cast<std::uint64_t>(address) + size <=
+                (std::uint64_t { 1 } << 32U)) {
+            const auto replaced = replace_guest_range(memory, address, size);
+            if (!replaced.succeeded)
+                return { darwin::mach::no_space, address, false };
+            executable_replaced = replaced.executable_unmapped;
+        }
         const auto mapped = address != 0U && size != 0U &&
                             (address & alignment_mask) == 0U &&
                             !guest_region_overlaps(memory, address, size) &&
@@ -135,7 +147,7 @@ namespace mach_support {
                                 MemoryPermission::Read |
                                     MemoryPermission::Write);
         return { mapped ? darwin::mach::success : darwin::mach::no_space,
-            address };
+            address, executable_replaced };
     }
 
     std::uint32_t create_surface_transport_send_right_locked(
