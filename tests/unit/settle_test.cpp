@@ -69,7 +69,7 @@ int main(int argc, char** argv)
     std::filesystem::remove_all(root);
     std::filesystem::create_directories(root);
     const auto stub = root / "stub-emulator";
-    script(stub, "echo '[control] ready; use help for commands'\nexec sleep 120\n");
+    script(stub, "echo '[control] ready; use help for commands'\necho '[boot] milestone=springboard-finished-startup pid=65'\nexec sleep 120\n");
 
     const auto home = std::filesystem::path { std::getenv("HOME") } / "Library" / "Caches" / "Revenant" /
         ("test-settle-" + std::to_string(::getpid()));

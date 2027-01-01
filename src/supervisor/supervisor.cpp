@@ -637,6 +637,8 @@ private:
     {
         if (!settle_)
             return;
+        if (!springboard_started_)
+            settle_->started_ms = now_ms();
         if (now_ms() - settle_->started_ms > options_.settle_timeout_ms) {
             const auto marker = "[transition] settle-timeout id=" + settle_->id;
             broadcast_record(marker, settle_->client);
