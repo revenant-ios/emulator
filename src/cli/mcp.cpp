@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "session_client/client.hpp"
+#include "session_client/firmware_download.hpp"
 #include "session_protocol/base64.hpp"
 #include "session_protocol/session_registry.hpp"
 
@@ -148,6 +149,35 @@ JsonValue tool_list()
         entry["inputSchema"] = schema;
         tools.push_back(entry);
     }
+    auto firmware_list = JsonValue::object();
+    firmware_list["name"] = "list_firmware";
+    firmware_list["description"] = "the releases the emulator supports per device, with state downloaded, downloading or not_downloaded";
+    auto firmware_list_schema = JsonValue::object();
+    firmware_list_schema["type"] = "object";
+    firmware_list_schema["properties"] = JsonValue::object();
+    firmware_list["inputSchema"] = firmware_list_schema;
+    tools.push_back(firmware_list);
+
+    auto download = JsonValue::object();
+    download["name"] = "download_firmware";
+    download["description"] = "download one release from Apple's server into the firmware folder, check its checksum and prepare it; returns when done, which takes minutes";
+    auto download_properties = JsonValue::object();
+    auto download_device = JsonValue::object();
+    download_device["type"] = "string";
+    download_device["description"] = "device identifier, e.g. iPhone4,1";
+    download_properties["device"] = download_device;
+    auto download_release = JsonValue::object();
+    download_release["type"] = "string";
+    download_release["description"] = "iOS release listed for the device, e.g. 6.1.3";
+    download_properties["release"] = download_release;
+    auto download_schema = JsonValue::object();
+    download_schema["type"] = "object";
+    download_schema["properties"] = download_properties;
+    download_schema["required"] = JsonValue::array();
+    download_schema["required"].push_back("device");
+    download_schema["required"].push_back("release");
+    download["inputSchema"] = download_schema;
+    tools.push_back(download);
 
     auto result = JsonValue::object();
     result["tools"] = tools;
@@ -167,6 +197,35 @@ JsonValue call_list_sessions()
     for (const auto& session : sessions)
         array.push_back(emulator::protocol::session_record_to_json(session));
     return text_content(array.dump(), false);
+}
+
+JsonValue call_list_firmware()
+{
+    auto firmware = emulator::client::firmware_catalog(emulator::client::firmware_recipes());
+    emulator::client::mark_startable(firmware, emulator::client::bundled_emulator_program());
+    auto array = JsonValue::array();
+    for (auto& item : firmware) {
+        if (item.state == emulator::client::FirmwareState::Installed)
+            item.bytes = emulator::client::folder_bytes(item.rootfs.parent_path());
+        array.push_back(emulator::client::firmware_json(item));
+    }
+    return text_content(array.dump(), false);
+}
+
+JsonValue call_download_firmware(const JsonValue& arguments)
+{
+    const auto* device = arguments.find("device");
+    const auto* release = arguments.find("release");
+    if (!device || !device->as_string() || !release || !release->as_string())
+        throw ClientError { "download_firmware needs device and release" };
+    const auto result = emulator::client::download_firmware(*device->as_string(), *release->as_string());
+    auto object = JsonValue::object();
+    object["device"] = *device->as_string();
+    object["release"] = *release->as_string();
+    object["status"] = std::string { emulator::client::download_status_name(result.status) };
+    object["message"] = result.message;
+    object["rootfs"] = result.rootfs.string();
+    return text_content(object.dump(), result.status != emulator::client::FirmwareDownloadStatus::Installed);
 }
 
 JsonValue call_start_session(const JsonValue& arguments)
@@ -251,6 +310,10 @@ JsonValue call_tool(const JsonValue& params)
         }
         return text_content(array.dump(), false);
     }
+    if (tool == "list_firmware")
+        return call_list_firmware();
+    if (tool == "download_firmware")
+        return call_download_firmware(arguments);
     if (tool == "start_session")
         return call_start_session(arguments);
     if (tool == "stop_session")

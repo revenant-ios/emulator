@@ -6,6 +6,7 @@
 
 #include "session_client/c_api.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -14,8 +15,10 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 #include "session_client/client.hpp"
+#include "session_client/firmware_download.hpp"
 #include "session_protocol/session_registry.hpp"
 
 namespace {
@@ -26,6 +29,21 @@ using emulator::protocol::JsonValue;
 std::mutex connections_mutex;
 std::map<std::int64_t, std::shared_ptr<Connection>> connections;
 std::int64_t next_connection = 1;
+
+struct FirmwareJob {
+    std::string device;
+    std::string release;
+    std::atomic<bool> cancel { false };
+    std::atomic<std::uintmax_t> bytes_done { 0 };
+    std::atomic<std::uintmax_t> bytes_total { 0 };
+    std::mutex mutex;
+    bool running { true };
+    std::string status { "running" };
+    std::string message;
+};
+
+std::mutex firmware_jobs_mutex;
+std::map<std::string, std::shared_ptr<FirmwareJob>> firmware_jobs;
 
 std::chrono::milliseconds milliseconds_argument(const JsonValue& arguments, const char* name, std::int64_t fallback)
 {
@@ -59,20 +77,6 @@ std::shared_ptr<Connection> connection_argument(const JsonValue& arguments)
     return found->second;
 }
 
-JsonValue firmware_json(const emulator::client::Firmware& firmware)
-{
-    auto entry = JsonValue::object();
-    entry["device"] = firmware.device;
-    entry["device_name"] = emulator::client::device_display_name(firmware.device);
-    entry["release"] = firmware.release;
-    entry["build"] = firmware.build;
-    entry["state"] = firmware.state == emulator::client::FirmwareState::Installed ? "installed" : "other";
-    entry["rootfs"] = firmware.rootfs.string();
-    entry["owned_by_application"] = firmware.owned_by_application;
-    entry["startable"] = firmware.startable;
-    return entry;
-}
-
 JsonValue dispatch(const std::string& function, const JsonValue& arguments)
 {
     if (function == "sessions") {
@@ -84,12 +88,83 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
     if (function == "firmware") {
         auto array = JsonValue::array();
         const auto folder = text_argument(arguments, "application_folder");
-        auto firmware = emulator::client::installed_firmware(
+        auto firmware = emulator::client::firmware_catalog(emulator::client::firmware_recipes(),
             folder.empty() ? std::nullopt : std::optional<std::filesystem::path> { folder });
         emulator::client::mark_startable(firmware, emulator::client::bundled_emulator_program());
         for (const auto& item : firmware)
-            array.push_back(firmware_json(item));
+            array.push_back(emulator::client::firmware_json(item));
         return array;
+    }
+    if (function == "firmware_download") {
+        const auto device = text_argument(arguments, "device");
+        const auto release = text_argument(arguments, "release");
+        if (device.empty() || release.empty())
+            throw std::invalid_argument { "firmware_download needs device and release" };
+        const auto folder = text_argument(arguments, "application_folder");
+        const auto key = device + "/" + release;
+        auto job = std::make_shared<FirmwareJob>();
+        job->device = device;
+        job->release = release;
+        {
+            std::lock_guard lock { firmware_jobs_mutex };
+            const auto existing = firmware_jobs.find(key);
+            if (existing != firmware_jobs.end()) {
+                std::lock_guard job_lock { existing->second->mutex };
+                if (existing->second->running)
+                    throw std::runtime_error { "iOS " + release + " for " + device + " is already downloading" };
+            }
+            firmware_jobs[key] = job;
+        }
+        std::thread([job, folder]() {
+            emulator::client::FirmwareDownloadOptions options;
+            options.application_folder = folder.empty() ? std::nullopt : std::optional<std::filesystem::path> { folder };
+            options.progress = [job](const emulator::client::FirmwareDownloadProgress& progress) {
+                job->bytes_done = progress.bytes_done;
+                job->bytes_total = progress.bytes_total;
+                return job->cancel.load();
+            };
+            std::string status;
+            std::string message;
+            try {
+                const auto result = emulator::client::download_firmware(job->device, job->release, options);
+                status = std::string { emulator::client::download_status_name(result.status) };
+                message = result.message;
+            } catch (const std::exception& error) {
+                status = "failed";
+                message = error.what();
+            }
+            std::lock_guard lock { job->mutex };
+            job->running = false;
+            job->status = status;
+            job->message = message;
+        }).detach();
+        auto object = JsonValue::object();
+        object["started"] = true;
+        return object;
+    }
+    if (function == "firmware_download_status") {
+        auto array = JsonValue::array();
+        std::lock_guard lock { firmware_jobs_mutex };
+        for (const auto& [key, job] : firmware_jobs) {
+            std::lock_guard job_lock { job->mutex };
+            auto entry = JsonValue::object();
+            entry["device"] = job->device;
+            entry["release"] = job->release;
+            entry["status"] = job->status;
+            entry["message"] = job->message;
+            entry["bytes_done"] = static_cast<std::int64_t>(job->bytes_done.load());
+            entry["bytes_total"] = static_cast<std::int64_t>(job->bytes_total.load());
+            array.push_back(entry);
+        }
+        return array;
+    }
+    if (function == "firmware_download_cancel") {
+        const auto key = text_argument(arguments, "device") + "/" + text_argument(arguments, "release");
+        std::lock_guard lock { firmware_jobs_mutex };
+        const auto found = firmware_jobs.find(key);
+        if (found != firmware_jobs.end())
+            found->second->cancel = true;
+        return JsonValue::object();
     }
     if (function == "devices") {
         auto array = JsonValue::array();

@@ -6,10 +6,12 @@
 
 #include "cli/mcp.hpp"
 #include "session_client/client.hpp"
+#include "session_client/firmware_download.hpp"
 #include "session_client/package.hpp"
 #include "session_protocol/session_registry.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <iostream>
 #include <map>
@@ -497,44 +499,83 @@ int command_devices(const Arguments& arguments)
     return exit_ok;
 }
 
-int command_firmware(const Arguments& arguments)
+std::optional<std::filesystem::path> firmware_folder_of(const Arguments& arguments)
 {
-    auto firmware = emulator::client::installed_firmware(arguments.option("--firmware-folder")
-        ? std::optional<std::filesystem::path> { *arguments.option("--firmware-folder") }
-        : std::nullopt);
+    if (const auto folder = arguments.option("--firmware-folder"))
+        return std::filesystem::path { *folder };
+    return std::nullopt;
+}
+
+int command_firmware_list(const Arguments& arguments)
+{
+    auto firmware = emulator::client::firmware_catalog(emulator::client::firmware_recipes(), firmware_folder_of(arguments));
     emulator::client::mark_startable(firmware, emulator::client::bundled_emulator_program());
+    for (auto& item : firmware) {
+        if (item.state == emulator::client::FirmwareState::Installed)
+            item.bytes = emulator::client::folder_bytes(item.rootfs.parent_path());
+    }
     if (arguments.flag("--json")) {
         auto array = JsonValue::array();
-        for (const auto& item : firmware) {
-            auto entry = JsonValue::object();
-            entry["device"] = item.device;
-            entry["device_name"] = emulator::client::device_display_name(item.device);
-            entry["release"] = item.release;
-            entry["build"] = item.build;
-            entry["state"] = "installed";
-            entry["rootfs"] = item.rootfs.string();
-            entry["owned_by_application"] = item.owned_by_application;
-            entry["startable"] = item.startable;
-            array.push_back(entry);
-        }
+        for (const auto& item : firmware)
+            array.push_back(emulator::client::firmware_json(item));
         print_json(array);
         return exit_ok;
     }
-    if (firmware.empty()) {
-        std::cout << "no firmware is installed on this Mac\n";
-        return exit_ok;
-    }
-    std::string previous;
     for (const auto& item : firmware) {
-        if (item.device != previous) {
-            std::cout << emulator::client::device_display_name(item.device) << " (" << item.device << ")\n";
-            previous = item.device;
-        }
-        std::cout << "  [installed] " << item.release << (item.build.empty() ? "" : " (" + item.build + ")")
-                  << (item.startable ? "" : " (the emulator cannot start this device)")
-                  << '\t' << item.rootfs.string() << '\n';
+        std::cout << item.device << '\t' << item.release << '\t'
+                  << emulator::client::firmware_state_name(item.state) << '\t';
+        if (item.state == emulator::client::FirmwareState::NotDownloaded)
+            std::cout << '-';
+        else
+            std::cout << item.bytes;
+        std::cout << '\n';
     }
     return exit_ok;
+}
+
+int command_firmware_download(const Arguments& arguments)
+{
+    const auto target = arguments.positional.size() == 2 ? arguments.positional[1] : std::string { };
+    const auto separator = target.find('/');
+    if (separator == std::string::npos || separator == 0 || separator + 1U == target.size())
+        throw UsageError { "firmware download takes DEVICE/RELEASE" };
+    const auto device = target.substr(0, separator);
+    const auto release = target.substr(separator + 1U);
+    emulator::client::FirmwareDownloadOptions options;
+    options.application_folder = firmware_folder_of(arguments);
+    int last_percent = -1;
+    options.progress = [&](const emulator::client::FirmwareDownloadProgress& progress) {
+        const auto percent = progress.bytes_total > 0
+            ? static_cast<int>(progress.bytes_done * 100U / progress.bytes_total) : 0;
+        if (percent != last_percent) {
+            last_percent = percent;
+            std::fprintf(stderr, "downloading %s iOS %s: %ju of %ju bytes (%d%%)\n", device.c_str(), release.c_str(),
+                static_cast<std::uintmax_t>(progress.bytes_done), static_cast<std::uintmax_t>(progress.bytes_total), percent);
+        }
+        return false;
+    };
+    const auto result = emulator::client::download_firmware(device, release, options);
+    if (arguments.flag("--json")) {
+        auto object = JsonValue::object();
+        object["device"] = device;
+        object["release"] = release;
+        object["status"] = std::string { emulator::client::download_status_name(result.status) };
+        object["message"] = result.message;
+        object["rootfs"] = result.rootfs.string();
+        print_json(object);
+    } else {
+        std::cout << result.message << '\n';
+    }
+    switch (result.status) {
+    case emulator::client::FirmwareDownloadStatus::Installed:
+        return exit_ok;
+    case emulator::client::FirmwareDownloadStatus::Failed:
+        return exit_system;
+    case emulator::client::FirmwareDownloadStatus::Cancelled:
+    case emulator::client::FirmwareDownloadStatus::Refused:
+        return exit_failed;
+    }
+    return exit_system;
 }
 
 void usage()
@@ -560,7 +601,8 @@ void usage()
         "  quit-app BUNDLE-ID [--session SEL] [--timeout SECONDS]   quits a running application through SpringBoard\n"
         "  delete-app BUNDLE-ID [--session SEL] [--timeout SECONDS]   removes an installed user application through installd\n"
         "  apps [--session SEL] [--timeout SECONDS]   the applications installd lists, System and User: identifier, type, path, name\n"
-        "  firmware list [--json]\n"
+        "  firmware list [--firmware-folder DIR] [--json]   the releases per device: downloaded, downloading or not_downloaded\n"
+        "  firmware download DEVICE/RELEASE [--firmware-folder DIR] [--json]   downloads from Apple, checks and prepares one release\n"
         "  mcp                      serve the operations to an agent over stdio (JSON-RPC)\n"
         "  every command takes --session SEL (id, pid or label; optional when one session runs),\n"
         "  --sessions-folder DIR and --json. exit: 0 ok, 1 refused, 2 usage, 3 no session, 4 timeout, 5 system\n";
@@ -658,9 +700,11 @@ int main(int argc, char** argv)
         if (command == "apps")
             return command_apps(arguments);
         if (command == "firmware") {
-            if (arguments.positional.size() != 1 || arguments.positional.front() != "list")
-                throw UsageError { "firmware takes list" };
-            return command_firmware(arguments);
+            if (arguments.positional.size() == 1 && arguments.positional.front() == "list")
+                return command_firmware_list(arguments);
+            if (arguments.positional.size() == 2 && arguments.positional.front() == "download")
+                return command_firmware_download(arguments);
+            throw UsageError { "firmware takes list, or download DEVICE/RELEASE" };
         }
         if (command == "mcp")
             return revenant_emulator::run_mcp_server();
