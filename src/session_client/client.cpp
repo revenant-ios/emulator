@@ -81,15 +81,22 @@ namespace {
             if (setup_version)
                 capture_output(plutil, { "-replace", "SetupVersion", "-integer", std::to_string(*setup_version), file.string() });
         }
-        const auto springboard = preferences / "com.apple.springboard.plist";
-        if (!std::filesystem::is_regular_file(springboard))
-            capture_output(plutil, { "-create", "binary1", springboard.string() });
-        capture_output(plutil, { "-replace", "autoLockTime", "-integer", "-1", springboard.string() });
         const auto ark = rootfs / "private/var/root/Library/Lockdown/data_ark.plist";
         std::filesystem::create_directories(ark.parent_path());
         if (!std::filesystem::is_regular_file(ark))
             capture_output(plutil, { "-create", "xml1", ark.string() });
         capture_output(plutil, { "-replace", "com\\.apple\\.purplebuddy-SetupState", "-string", "DONE", ark.string() });
+    }
+
+    void keep_screen_on(const std::filesystem::path& rootfs)
+    {
+        const auto plutil = std::string { "/usr/bin/plutil" };
+        const auto preferences = rootfs / "private/var/mobile/Library/Preferences";
+        std::filesystem::create_directories(preferences);
+        const auto springboard = preferences / "com.apple.springboard.plist";
+        if (!std::filesystem::is_regular_file(springboard))
+            capture_output(plutil, { "-create", "binary1", springboard.string() });
+        capture_output(plutil, { "-replace", "autoLockTime", "-integer", "-1", springboard.string() });
     }
 
     void place_guest_installer(const std::filesystem::path& rootfs, const std::filesystem::path& program)
@@ -632,6 +639,7 @@ LaunchResult launch_session(const LaunchOptions& options)
         throw ClientError { "cannot clone " + options.firmware_rootfs.string() + " to " + rootfs.string() + ": " + errno_text() };
     if (const auto version = options.setup_version ? options.setup_version : setup_version_of(rootfs))
         mark_setup_done(rootfs, version);
+    keep_screen_on(rootfs);
     const auto installer = options.installer_program.empty() ? bundled_installer_program() : options.installer_program;
     if (std::filesystem::is_regular_file(installer))
         place_guest_installer(rootfs, installer);
