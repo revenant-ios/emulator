@@ -247,6 +247,18 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
         object["run_folder"] = started.run_folder.string();
         return object;
     }
+    if (function == "home" || function == "lock" || function == "unlock" || function == "screenshot") {
+        const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+            text_argument(arguments, "session"));
+        if (!record)
+            throw std::invalid_argument { "no session matches" };
+        auto connection = Connection::open(record->socket, milliseconds_argument(arguments, "timeout_ms", 10000));
+        auto operation_arguments = JsonValue::object();
+        if (function == "screenshot")
+            operation_arguments["path"] = text_argument(arguments, "path");
+        return emulator::client::execute(*connection, function, operation_arguments,
+            milliseconds_argument(arguments, "timeout_ms", 30000));
+    }
     if (function == "stop") {
         const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
             text_argument(arguments, "session"));
