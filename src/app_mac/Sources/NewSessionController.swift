@@ -156,7 +156,8 @@ final class NewSessionController: NSWindowController {
 
     private func load() {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result { try Client.records("firmware").map { record -> FirmwareItem in
+            let folder = self?.defaults.applicationFirmwareFolder ?? ""
+            let result = Result { try Client.records("firmware", ["application_folder": folder]).map { record -> FirmwareItem in
                 guard let item = FirmwareItem(record) else {
                     throw ClientError(message: "The client library reported a firmware record that cannot be read.")
                 }
@@ -480,12 +481,14 @@ final class ReleaseRow: NSView {
         case .failed(let message):
             return message
         case .installed:
-            guard row.item.startable else { return "Not supported yet" }
+            let size: String
             switch row.size {
-            case .unknown, .calculating: return ""
-            case .bytes(let bytes): return Format.size(bytes)
-            case .failed(let message): return message
+            case .unknown, .calculating: size = ""
+            case .bytes(let bytes): size = Format.size(bytes)
+            case .failed(let message): size = message
             }
+            guard row.item.startable else { return size.isEmpty ? "Not supported yet" : "\(size) · not supported yet" }
+            return size
         }
     }
 
