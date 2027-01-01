@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "session_client/client.hpp"
+#include "session_client/package.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -49,7 +50,28 @@ def link_then_file(archive):
     link.linkname = "/etc"
     archive.addfile(link)
     regular(archive, "lnk/passwd")
+def inside_link(archive):
+    regular(archive, "usr/lib/libfoo.1.dylib")
+    link = tarfile.TarInfo("usr/lib/libfoo.dylib")
+    link.type = tarfile.SYMTYPE
+    link.linkname = "libfoo.1.dylib"
+    archive.addfile(link)
+def escaping_link(archive):
+    link = tarfile.TarInfo("usr/lib/x")
+    link.type = tarfile.SYMTYPE
+    link.linkname = "../../../../etc"
+    archive.addfile(link)
+def chained_link(archive):
+    regular(archive, "usr/c")
+    for name, target in (("usr/a", "b"), ("usr/b", "c")):
+        link = tarfile.TarInfo(name)
+        link.type = tarfile.SYMTYPE
+        link.linkname = target
+        archive.addfile(link)
 write("safe.tar", safe)
+write("inside-link.tar", inside_link)
+write("escaping-link.tar", escaping_link)
+write("chained-link.tar", chained_link)
 write("dotdot.tar", dotdot)
 write("absolute.tar", absolute)
 write("link.tar", link_then_file)
@@ -66,6 +88,16 @@ bool refused(const std::filesystem::path& archive)
 {
     try {
         emulator::client::check_deb_data_archive(archive);
+    } catch (const emulator::client::ClientError&) {
+        return true;
+    }
+    return false;
+}
+
+bool tree_refused(const std::filesystem::path& folder)
+{
+    try {
+        emulator::client::refuse_unsafe_tree(folder);
     } catch (const emulator::client::ClientError&) {
         return true;
     }
@@ -91,10 +123,23 @@ int main(int argc, char** argv)
         return 1;
     }
     CHECK(!refused(root / "safe.tar"));
+    CHECK(!refused(root / "inside-link.tar"));
+    CHECK(refused(root / "escaping-link.tar"));
+    CHECK(refused(root / "chained-link.tar"));
     CHECK(refused(root / "dotdot.tar"));
     CHECK(refused(root / "absolute.tar"));
     CHECK(refused(root / "link.tar"));
     CHECK(refused(root / "huge.tar"));
+    const auto tree = root / "tree";
+    std::filesystem::create_directories(tree / "usr");
+    std::ofstream { tree / "usr" / "regular" } << "ok";
+    CHECK(!tree_refused(tree));
+    std::filesystem::create_symlink("/etc", tree / "usr" / "link");
+    CHECK(tree_refused(tree));
+    std::filesystem::remove(tree / "usr" / "link");
+    std::ofstream { tree / "usr" / "big" } << "x";
+    std::filesystem::resize_file(tree / "usr" / "big", 3ULL * 1024 * 1024 * 1024);
+    CHECK(tree_refused(tree));
     if (failures == 0)
         std::printf("DEB_ARCHIVE_TEST passed\n");
     return failures == 0 ? 0 : 1;

@@ -1051,37 +1051,100 @@ namespace {
 
     std::vector<std::string> archive_entries(const std::filesystem::path& archive);
 
+    std::optional<std::string> normalized_inside(const std::string& base, const std::string& target)
+    {
+        std::vector<std::string> parts;
+        auto add = [&](const std::string& text) {
+            std::size_t start = 0;
+            while (start <= text.size()) {
+                const auto slash = text.find('/', start);
+                const auto part = text.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+                if (part == "..") {
+                    if (parts.empty())
+                        return false;
+                    parts.pop_back();
+                } else if (!part.empty() && part != ".") {
+                    parts.push_back(part);
+                }
+                if (slash == std::string::npos)
+                    break;
+                start = slash + 1;
+            }
+            return true;
+        };
+        if (!add(base) || !add(target))
+            return std::nullopt;
+        std::string joined;
+        for (const auto& part : parts)
+            joined += (joined.empty() ? "" : "/") + part;
+        return joined;
+    }
+
     void refuse_unsafe_deb_data(const std::filesystem::path& archive)
     {
         constexpr std::uintmax_t maximum_bytes = 2ULL * 1024 * 1024 * 1024;
         const auto listing = capture_output("/usr/bin/tar", { "-tvf", archive.string() });
         if (!listing)
             throw RefusedError { archive.filename().string() + " cannot be listed, so it is refused" };
-        std::uintmax_t total = 0;
+        std::vector<std::string> lines;
         for (const auto& line : split_on(*listing, "\n")) {
-            if (line.empty())
-                continue;
-            if (line[0] != '-' && line[0] != 'd')
-                throw RefusedError { "the package data holds a link or a special file, so it is refused" };
-            std::istringstream fields { line };
-            std::string permissions;
-            std::string owner;
-            std::string size_text;
-            fields >> permissions >> owner >> size_text;
-            if (size_text.empty() || size_text.find_first_not_of("0123456789") != std::string::npos)
-                throw RefusedError { "the package data has a malformed size, so it is refused" };
-            if (line[0] == '-') {
-                total += std::stoull(size_text);
-                if (total > maximum_bytes)
-                    throw RefusedError { "the package data declares more than 2 GiB, so it is refused" };
-            }
+            if (!line.empty())
+                lines.push_back(line);
         }
-        for (const auto& name : archive_entries(archive)) {
+        auto names = archive_entries(archive);
+        for (auto& name : names) {
+            while (name.size() > 1 && name.back() == '/')
+                name.pop_back();
+        }
+        if (lines.size() != names.size())
+            throw RefusedError { "the package data listing does not match its names, so it is refused" };
+        std::set<std::string> links;
+        for (std::size_t index = 0; index < lines.size(); ++index) {
+            if (lines[index][0] == 'l')
+                links.insert(names[index]);
+        }
+        std::uintmax_t total = 0;
+        for (std::size_t index = 0; index < lines.size(); ++index) {
+            const auto& line = lines[index];
+            const auto& name = names[index];
             bool escapes = name.starts_with("/");
             for (const auto& part : std::filesystem::path { name })
                 escapes = escapes || part == "..";
             if (escapes)
                 throw RefusedError { "the package data holds the path " + name + ", which leaves the root, so it is refused" };
+            const auto type = line[0];
+            if (type == 'd')
+                continue;
+            if (type == '-') {
+                std::istringstream fields { line };
+                std::string permissions;
+                std::string owner;
+                std::string size_text;
+                fields >> permissions >> owner >> size_text;
+                if (size_text.empty() || size_text.find_first_not_of("0123456789") != std::string::npos)
+                    throw RefusedError { "the package data has a malformed size, so it is refused" };
+                total += std::stoull(size_text);
+                if (total > maximum_bytes)
+                    throw RefusedError { "the package data declares more than 2 GiB, so it is refused" };
+                continue;
+            }
+            if (type != 'l')
+                throw RefusedError { "the package data holds a hard link or a special file, so it is refused" };
+            const auto arrow = line.rfind(" -> ");
+            if (arrow == std::string::npos)
+                throw RefusedError { "the link " + name + " has no target, so it is refused" };
+            const auto target = line.substr(arrow + 4);
+            if (target.empty() || target.starts_with("/"))
+                throw RefusedError { "the link " + name + " points outside the package, so it is refused" };
+            const auto parent = std::filesystem::path { name }.parent_path().string();
+            const auto resolved = normalized_inside(parent, target);
+            if (!resolved || resolved->empty())
+                throw RefusedError { "the link " + name + " points outside the package, so it is refused" };
+            if (links.contains(*resolved))
+                throw RefusedError { "the link " + name + " points at another link, so it is refused" };
+        }
+        for (const auto& name : names) {
+            check_control_text("package path", name);
         }
     }
 
@@ -1217,14 +1280,21 @@ namespace {
                 }
             }
         }
+        refuse_unsafe_deb_data(data_archive);
+        const auto staging_data = scratch / "data";
+        std::filesystem::create_directories(staging_data);
+        if (!capture_output("/usr/bin/tar", { "-xpf", data_archive.string(), "-C", staging_data.string() }))
+            throw RefusedError { "cannot unpack the data of " + package.filename().string() + " into the staging folder" };
         std::vector<std::string> created;
-        for (const auto& entry : archive_entries(data_archive)) {
-            if (!std::filesystem::exists(rootfs / entry))
+        for (auto entry : archive_entries(data_archive)) {
+            while (entry.size() > 1 && entry.back() == '/')
+                entry.pop_back();
+            check_control_text("package path", entry);
+            if (!std::filesystem::exists(rootfs / entry) && !std::filesystem::is_symlink(rootfs / entry))
                 created.push_back(entry);
         }
-        refuse_unsafe_deb_data(data_archive);
-        if (!capture_output("/usr/bin/tar", { "-xpf", data_archive.string(), "-C", rootfs.string() }))
-            throw RefusedError { "cannot unpack the data of " + package.filename().string() + " into " + rootfs.string() };
+        if (!capture_output("/bin/cp", { "-Rp", staging_data.string() + "/.", rootfs.string() }))
+            throw RefusedError { "cannot place the data of " + package.filename().string() + " into " + rootfs.string() };
         std::string body = "kind=refresh\nidentifier=" + identifier + "\n";
         for (const auto& entry : created)
             body += "entry=/" + entry + "\n";
