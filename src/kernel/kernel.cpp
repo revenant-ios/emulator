@@ -106,9 +106,6 @@ namespace {
     constexpr std::uint32_t ebadf = 9;
     constexpr std::uint32_t efault = 14;
     constexpr std::uint32_t virtual_disk_major = 14;
-    constexpr std::uint32_t root_disk_minor = 1;
-    constexpr std::uint32_t root_disk_device =
-        (virtual_disk_major << 24U) | root_disk_minor;
     constexpr std::uint64_t arm_user_vm_max_address = 0x80000000ULL;
 
     std::pair<PerfDiagnosticSourceKind, std::uint32_t> svc_diagnostic_source(
@@ -3154,7 +3151,7 @@ bool CompatibilityKernel::write_guest_stat(std::uint32_t address,
     }
     if (!metadata)
         return false;
-    put32(0, root_disk_device);
+    put32(0, hfs_volumes_.for_host_path(path).device);
     put32(4, metadata->permanent_id);
     put16(8, static_cast<std::uint16_t>(metadata->mode));
     put16(10, static_cast<std::uint16_t>(std::min(metadata->link_count,
@@ -3289,7 +3286,7 @@ bool CompatibilityKernel::write_guest_stat64(std::uint32_t address,
     if (!metadata)
         return false;
 
-    put32(0, root_disk_device);
+    put32(0, hfs_volumes_.for_host_path(path).device);
     put16(4, static_cast<std::uint16_t>(metadata->mode));
     put16(6, static_cast<std::uint16_t>(std::min(metadata->link_count,
                  static_cast<std::uint32_t>(
@@ -3366,7 +3363,8 @@ bool CompatibilityKernel::write_guest_statfs(
     put32(20, volume.free_blocks);
     put32(24, 0xffff'ffffU);
     put32(28, 0xffff'ffffU - volume.next_catalog_id);
-    put32(32, 1);
+    put32(32, volume.device);
+    put32(36, volume.filesystem_type);
     put32(48, volume.mount_flags);
     put_string(60, 15, "hfs");
     put_string(75, 90, volume.mount_point);
@@ -3405,7 +3403,8 @@ bool CompatibilityKernel::write_guest_statfs64(
     put64(24, volume.free_blocks);
     put64(32, 0xffff'ffffULL);
     put64(40, 0xffff'ffffULL - volume.next_catalog_id);
-    put32(48, 1);
+    put32(48, volume.device);
+    put32(52, volume.filesystem_type);
     put32(56, 0);
     put32(60, volume.filesystem_type);
     put32(64, volume.mount_flags);

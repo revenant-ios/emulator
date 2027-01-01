@@ -7,6 +7,7 @@
 // Apple public ABI/behavior references (guest profiles may differ):
 // https://github.com/apple-oss-distributions/xnu/blob/xnu-792.24.17/bsd/vfs/vfs_syscalls.c
 
+#include "filesystem/path_limits.hpp"
 #include "kernel/kernel.hpp"
 
 #include "kernel/baseband_device.hpp"
@@ -975,6 +976,190 @@ void CompatibilityKernel::dispatch_bsd_filesystem(
         bsd_success(cpu, 0);
         return;
     }
+    case darwin::syscall::path_configuration:
+    case darwin::syscall::file_descriptor_path_configuration: {
+        const auto kind_of_path = [&](const std::string& path)
+            -> std::optional<hfs::PathKind> {
+            if (virtual_character_path_minor(path) ||
+                darwin::bpf::device_minor(path) ||
+                path.starts_with("/dev/disk0s") ||
+                path.starts_with("/dev/rdisk0s"))
+                return hfs::PathKind::Device;
+            const auto host = resolve_guest_path(path);
+            std::error_code error;
+            if (path.empty() || !std::filesystem::exists(host, error))
+                return std::nullopt;
+            return host == rootfs_ / "dev" ? hfs::PathKind::DeviceDirectory
+                                           : hfs::PathKind::Volume;
+        };
+        std::optional<hfs::PathKind> kind;
+        if (number == darwin::syscall::path_configuration) {
+            const auto path = memory_.read_c_string(registers[0]);
+            if (!path) {
+                bsd_error(cpu, bsd_support::bad_address);
+                return;
+            }
+            kind = kind_of_path(*path);
+            if (!kind) {
+                bsd_error(cpu, darwin::error::no_entry);
+                return;
+            }
+        } else {
+            auto descriptor = registers[0];
+            if (const auto duplicate = duplicated_descriptors_.find(descriptor);
+                duplicate != duplicated_descriptors_.end())
+                descriptor = duplicate->second;
+            if (const auto file = file_descriptors_.find(descriptor);
+                file != file_descriptors_.end()) {
+                kind = file->second == rootfs_ / "dev"
+                           ? hfs::PathKind::DeviceDirectory
+                           : hfs::PathKind::Volume;
+            } else if (const auto device = virtual_descriptors_.find(descriptor);
+                       descriptor <= 2U ||
+                       (device != virtual_descriptors_.end() &&
+                           virtual_character_device_minor(device->second)) ||
+                       virtual_block_descriptors_.contains(descriptor) ||
+                       bpf_descriptors_.contains(descriptor)) {
+                kind = hfs::PathKind::Device;
+            } else if (descriptor_valid(descriptor)) {
+                kind = hfs::PathKind::Stream;
+            } else {
+                bsd_error(cpu, bsd_support::bad_file_descriptor);
+                return;
+            }
+        }
+        if (const auto limit = hfs::path_limit(*kind, registers[1]))
+            bsd_success(cpu, *limit);
+        else
+            bsd_error(cpu, bsd_support::invalid_argument);
+        return;
+    }
+    case darwin::syscall::path_of_file_id: {
+        constexpr std::uint32_t volume_root_id = 2;
+        const auto device = memory_.read32(registers[2]);
+        if (!device) {
+            bsd_error(cpu, bsd_support::bad_address);
+            return;
+        }
+        if (registers[1] > AddressSpace::page_size) {
+            bsd_error(cpu, bsd_support::invalid_argument);
+            return;
+        }
+        const auto* volume = hfs_volumes_.for_device(*device);
+        if (!volume) {
+            bsd_error(cpu, darwin::error::not_supported);
+            return;
+        }
+        std::optional<std::filesystem::path> path;
+        if (registers[4] == 0U) {
+            path = registers[3] == volume_root_id
+                       ? std::optional<std::filesystem::path> {
+                             volume->mount_point }
+                       : hfs_metadata_.guest_path_of_id(registers[3]);
+        }
+        if (!path || &hfs_volumes_.for_guest_path(path->native()) != volume) {
+            bsd_error(cpu, darwin::error::no_entry);
+            return;
+        }
+        const auto size =
+            static_cast<std::uint32_t>(path->native().size() + 1U);
+        if (size > registers[1]) {
+            bsd_error(cpu, darwin::error::no_space_on_device);
+            return;
+        }
+        if (!memory_.copy_in(registers[0],
+                std::as_bytes(std::span { path->c_str(), size }))) {
+            bsd_error(cpu, bsd_support::bad_address);
+            return;
+        }
+        bsd_success(cpu, size);
+        return;
+    }
+    case darwin::syscall::exchange_data: {
+        constexpr std::uint32_t no_follow = 0x00000001U;
+        const auto first_path = memory_.read_c_string(registers[0]);
+        const auto second_path = memory_.read_c_string(registers[1]);
+        if (!first_path || !second_path) {
+            bsd_error(cpu, bsd_support::bad_address);
+            return;
+        }
+        const bool follow = (registers[2] & no_follow) == 0U;
+        const auto resolved = [&](const std::string& path) {
+            const auto host = resolve_guest_path(path, follow);
+            std::error_code error;
+            const auto target = follow
+                ? std::filesystem::weakly_canonical(host, error)
+                : host;
+            return error ? host : target;
+        };
+        const auto first = resolved(*first_path);
+        const auto second = resolved(*second_path);
+        const auto first_metadata = query_hfs_metadata(first, false);
+        const auto second_metadata = query_hfs_metadata(second, false);
+        if (!first_metadata || !second_metadata) {
+            bsd_error(cpu, darwin::error::no_entry);
+            return;
+        }
+        constexpr std::uint32_t regular_file = 1;
+        if (first_metadata->object_type != regular_file ||
+            second_metadata->object_type != regular_file ||
+            first_metadata->permanent_id == second_metadata->permanent_id) {
+            bsd_error(cpu, bsd_support::invalid_argument);
+            return;
+        }
+        const auto writable = [&](const hfs::Metadata& metadata) {
+            const auto permission =
+                process_.effective_uid == metadata.owner       ? 0200U
+                    : process_.effective_gid == metadata.group ? 0020U
+                                                               : 0002U;
+            return process_.effective_uid == 0U ||
+                   (metadata.mode & permission) != 0U;
+        };
+        if (!writable(*first_metadata) || !writable(*second_metadata)) {
+            bsd_error(cpu, darwin::error::permission_denied);
+            return;
+        }
+        std::error_code error;
+        {
+            const std::lock_guard filesystem_lock {
+                shared_state_->filesystem_mutex
+            };
+            hfs_metadata_.exchange_data(first, second, error);
+            if (!error) {
+                auto& first_override =
+                    shared_state_
+                        ->hfs_metadata_overrides[first_metadata->permanent_id];
+                auto& second_override =
+                    shared_state_
+                        ->hfs_metadata_overrides[second_metadata->permanent_id];
+                std::swap(first_override.modification_time,
+                    second_override.modification_time);
+                std::swap(first_override.resource_length,
+                    second_override.resource_length);
+                std::swap(first_override.resource_allocation_size,
+                    second_override.resource_allocation_size);
+            }
+        }
+        if (error) {
+            bsd_error(cpu, bsd_support::darwin_filesystem_error(error));
+            return;
+        }
+        shared_state_->guest_file_generation_registry->publish_rename(
+            first, second);
+        directory_entries_cache_.clear();
+        for (auto& [descriptor, open_path] : file_descriptors_) {
+            static_cast<void>(descriptor);
+            const auto normalized = open_path.lexically_normal();
+            if (normalized == first.lexically_normal())
+                open_path = second;
+            else if (normalized == second.lexically_normal())
+                open_path = first;
+        }
+        output_.write(
+            "[vfs] exchange " + *first_path + " <-> " + *second_path + "\n");
+        bsd_success(cpu, 0);
+        return;
+    }
     case 136: {
         const auto path = memory_.read_c_string(registers[0]);
         if (!path) {
@@ -1706,7 +1891,8 @@ void CompatibilityKernel::dispatch_bsd_filesystem(
                         .lexically_normal()
                         .generic_string();
                 const auto record = hfs::MetadataProvider::pack_attributes(
-                    *metadata, request, guest_path);
+                    *metadata, hfs_volumes_.for_guest_path(guest_path),
+                    request, guest_path);
                 if (record.size() > remaining)
                     break;
                 bytes.insert(bytes.end(), record.begin(), record.end());
@@ -1843,8 +2029,14 @@ void CompatibilityKernel::dispatch_bsd_filesystem(
         auto result =
             request.volume != 0
                 ? hfs::MetadataProvider::pack_volume_attributes(
-                      *metadata, volume, request)
-                : hfs::MetadataProvider::pack_attributes(*metadata, request,
+                      *metadata, volume,
+                      darwin_abi_route_supported(path_of_file_id_route,
+                          shared_state_->darwin_abi.abi_epoch)
+                          ? hfs::file_id_volume_support
+                          : hfs::launch_volume_support,
+                      request)
+                : hfs::MetadataProvider::pack_attributes(*metadata, volume,
+                      request,
                       (std::filesystem::path { "/" } /
                           host_path.lexically_relative(rootfs_))
                           .lexically_normal().generic_string());

@@ -139,6 +139,15 @@ void CompatibilityKernel::dispatch_bsd(Cpu& cpu, std::uint32_t number)
     case 443:
         dispatch_bsd_guarded_file(cpu, number);
         return;
+    case darwin::syscall::path_of_file_id:
+        if (!darwin_abi_route_supported(
+                path_of_file_id_route, shared_state_->darwin_abi.abi_epoch)) {
+            dispatch_bsd_nosys(cpu, number,
+                shared_state_->darwin_abi.capabilities.send_sigsys);
+            return;
+        }
+        dispatch_bsd_filesystem(cpu, number);
+        return;
     case 322: {
         if (!darwin_abi_route_supported(legacy_iopolicysys_route,
                 shared_state_->darwin_abi.abi_epoch)) {
@@ -338,6 +347,9 @@ void CompatibilityKernel::dispatch_bsd(Cpu& cpu, std::uint32_t number)
     case 220:
     case 221:
     case 222:
+    case darwin::syscall::exchange_data:
+    case darwin::syscall::path_configuration:
+    case darwin::syscall::file_descriptor_path_configuration:
     case 344:
     case 338:
     case 339:
@@ -371,7 +383,6 @@ void CompatibilityKernel::dispatch_bsd(Cpu& cpu, std::uint32_t number)
     case darwin::syscall::get_descriptor_table_size:
     case darwin::syscall::duplicate_to:
     case darwin::syscall::fcntl:
-    case darwin::syscall::file_descriptor_path_configuration:
     case darwin::syscall::memory_protect:
     case darwin::syscall::memory_advise:
     case 197:

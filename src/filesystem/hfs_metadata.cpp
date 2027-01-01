@@ -18,16 +18,21 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <set>
 #include <span>
 #include <string_view>
 #include <system_error>
 #include <utility>
 
+#include <fcntl.h>
+#include <stdio.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
 
 #if defined(__APPLE__)
+#include <sys/fsgetpath.h>
+#include <sys/mount.h>
 #define st_atim st_atimespec
 #define st_mtim st_mtimespec
 #define st_ctim st_ctimespec
@@ -41,7 +46,6 @@ namespace {
     constexpr std::uint32_t first_user_catalog_id = 16;
     constexpr std::uint32_t last_user_catalog_id = 0x7fff'ffffU;
     constexpr std::uint32_t hfs_vnode_tag = 16;
-    constexpr std::uint32_t hfs_device = 1;
     constexpr std::uint32_t hfs_block_size = allocation_block_size;
     constexpr std::size_t max_cached_xattr_bytes = 4096;
     constexpr std::size_t max_cached_xattrs = 65'536;
@@ -84,6 +88,18 @@ namespace {
         std::memcpy(buffer, prefixed.data(), prefixed.size());
         return static_cast<ssize_t>(prefixed.size());
     }
+
+    bool host_setxattr(const char* path, const char* name,
+        const std::vector<std::byte>& value)
+    {
+        return ::setxattr(path, name + 5, value.data(), value.size(), 0,
+                   XATTR_NOFOLLOW) == 0;
+    }
+
+    bool host_removexattr(const char* path, const char* name)
+    {
+        return ::removexattr(path, name + 5, XATTR_NOFOLLOW) == 0;
+    }
 #else
     ssize_t host_getxattr(const char* path, const char* name, void* value,
         std::size_t size, bool follow)
@@ -97,6 +113,17 @@ namespace {
     {
         return follow ? ::listxattr(path, buffer, size)
                       : ::llistxattr(path, buffer, size);
+    }
+
+    bool host_setxattr(const char* path, const char* name,
+        const std::vector<std::byte>& value)
+    {
+        return ::lsetxattr(path, name, value.data(), value.size(), 0) == 0;
+    }
+
+    bool host_removexattr(const char* path, const char* name)
+    {
+        return ::lremovexattr(path, name) == 0;
     }
 #endif
 
@@ -114,6 +141,86 @@ namespace {
             return std::nullopt;
         }
         return result;
+    }
+
+    using HostAttributes = std::map<std::string, std::vector<std::byte>>;
+
+    constexpr std::string_view host_resource_fork {
+        "user.com.apple.ResourceFork"
+    };
+    constexpr std::string_view host_provenance { "user.com.apple.provenance" };
+
+    HostAttributes host_catalog_attributes(const std::filesystem::path& path)
+    {
+        HostAttributes result;
+        const auto size = host_listxattr(path.c_str(), nullptr, 0, false);
+        if (size <= 0)
+            return result;
+        std::vector<char> names(static_cast<std::size_t>(size));
+        const auto received =
+            host_listxattr(path.c_str(), names.data(), names.size(), false);
+        for (std::size_t cursor = 0; received > 0 &&
+             cursor < static_cast<std::size_t>(received);) {
+            const std::string name { names.data() + cursor };
+            cursor += name.size() + 1U;
+            if (!name.starts_with("user.") || name == host_resource_fork ||
+                name == host_provenance) {
+                continue;
+            }
+            if (auto value = read_host_xattr(path, name, false))
+                result.emplace(name, std::move(*value));
+        }
+        return result;
+    }
+
+    void replace_host_catalog_attributes(const std::filesystem::path& path,
+        const HostAttributes& present, const HostAttributes& wanted,
+        std::error_code& error)
+    {
+        for (const auto& [name, value] : present) {
+            static_cast<void>(value);
+            if (!wanted.contains(name) &&
+                !host_removexattr(path.c_str(), name.c_str())) {
+                error.assign(errno, std::generic_category());
+            }
+        }
+        for (const auto& [name, value] : wanted) {
+            const auto held = present.find(name);
+            if ((held == present.end() || held->second != value) &&
+                !host_setxattr(path.c_str(), name.c_str(), value)) {
+                error.assign(errno, std::generic_category());
+            }
+        }
+    }
+
+    bool exchange_host_names(const std::filesystem::path& first,
+        const std::filesystem::path& second, std::error_code& error)
+    {
+#if defined(__APPLE__)
+        const auto result =
+            ::renamex_np(first.c_str(), second.c_str(), RENAME_SWAP);
+#else
+        const auto result = ::renameat2(AT_FDCWD, first.c_str(), AT_FDCWD,
+            second.c_str(), RENAME_EXCHANGE);
+#endif
+        if (result == 0)
+            return true;
+        error.assign(errno, std::generic_category());
+        return false;
+    }
+
+    void exchange_resource_sidecars(const std::filesystem::path& first,
+        const std::filesystem::path& second, std::error_code& error)
+    {
+        std::error_code status;
+        const auto first_exists = std::filesystem::exists(first, status);
+        const auto second_exists = std::filesystem::exists(second, status);
+        if (first_exists && second_exists)
+            exchange_host_names(first, second, error);
+        else if (first_exists)
+            std::filesystem::rename(first, second, error);
+        else if (second_exists)
+            std::filesystem::rename(second, first, error);
     }
 
     std::uint32_t fnv_catalog_id(std::span<const std::byte> bytes)
@@ -136,6 +243,51 @@ namespace {
         return fnv_catalog_id(
             std::as_bytes(std::span { text.data(), text.size() }));
     }
+
+#if defined(__APPLE__)
+    std::optional<std::filesystem::path> path_below(
+        const std::filesystem::path& root, const GuestIdTable::Identity& file)
+    {
+        struct stat status { };
+        struct statfs volume { };
+        if (::stat(root.c_str(), &status) != 0 ||
+            ::statfs(root.c_str(), &volume) != 0 ||
+            static_cast<std::uint64_t>(status.st_dev) != file.device)
+            return std::nullopt;
+        std::array<char, PATH_MAX> root_path { };
+        std::array<char, PATH_MAX> file_path { };
+        if (::fsgetpath(root_path.data(), root_path.size(), &volume.f_fsid,
+                status.st_ino) <= 0 ||
+            ::fsgetpath(file_path.data(), file_path.size(), &volume.f_fsid,
+                file.inode) <= 0)
+            return std::nullopt;
+        const auto relative =
+            std::filesystem::path { file_path.data() }.lexically_relative(
+                root_path.data());
+        if (relative.empty() || *relative.begin() == "..")
+            return std::nullopt;
+        return (std::filesystem::path { "/" } / relative).lexically_normal();
+    }
+#else
+    std::optional<std::filesystem::path> path_below(
+        const std::filesystem::path& root, const GuestIdTable::Identity& file)
+    {
+        std::error_code error;
+        for (std::filesystem::recursive_directory_iterator entry { root,
+                 std::filesystem::directory_options::skip_permission_denied,
+                 error },
+            end;
+            !error && entry != end; entry.increment(error)) {
+            struct stat status { };
+            if (::lstat(entry->path().c_str(), &status) == 0 &&
+                static_cast<std::uint64_t>(status.st_dev) == file.device &&
+                static_cast<std::uint64_t>(status.st_ino) == file.inode)
+                return std::filesystem::path { "/" } /
+                       entry->path().lexically_relative(root);
+        }
+        return std::nullopt;
+    }
+#endif
 
     bool is_within_root(
         const std::filesystem::path& root, const std::filesystem::path& path)
@@ -326,6 +478,8 @@ namespace {
         }
         if (mask & volume_capabilities)
             size += 32;
+        if (mask & volume_uuid)
+            size += 16;
         if (mask & volume_attributes)
             size += 40;
         return size;
@@ -355,6 +509,15 @@ std::uint32_t GuestIdTable::id_for(
     return id;
 }
 
+std::optional<GuestIdTable::Identity> GuestIdTable::identity_of(
+    std::uint32_t id) const
+{
+    std::lock_guard lock { mutex_ };
+    const auto known = owners_.find(id);
+    return known == owners_.end() ? std::nullopt
+                                  : std::optional { known->second };
+}
+
 void GuestIdTable::forget(const Identity& identity)
 {
     std::lock_guard lock { mutex_ };
@@ -363,6 +526,23 @@ void GuestIdTable::forget(const Identity& identity)
         return;
     owners_.erase(known->second);
     ids_.erase(known);
+}
+
+void GuestIdTable::exchange(const Identity& first, const Identity& second)
+{
+    std::lock_guard lock { mutex_ };
+    auto first_entry = ids_.extract(first);
+    auto second_entry = ids_.extract(second);
+    if (first_entry) {
+        owners_.insert_or_assign(first_entry.mapped(), second);
+        first_entry.key() = second;
+        ids_.insert(std::move(first_entry));
+    }
+    if (second_entry) {
+        owners_.insert_or_assign(second_entry.mapped(), first);
+        second_entry.key() = first;
+        ids_.insert(std::move(second_entry));
+    }
 }
 
 std::size_t GuestIdTable::collisions() const
@@ -385,6 +565,13 @@ std::uint32_t MetadataProvider::table_id(std::uint64_t device,
         path.lexically_normal().lexically_relative(root_).generic_string();
     return guest_ids_->id_for(
         GuestIdTable::Identity { device, inode }, guest_path);
+}
+
+std::optional<std::filesystem::path> MetadataProvider::guest_path_of_id(
+    std::uint32_t id) const
+{
+    const auto identity = guest_ids_->identity_of(id);
+    return identity ? path_below(root_, *identity) : std::nullopt;
 }
 
 std::optional<GuestIdTable::Identity> MetadataProvider::last_link_identity(
@@ -415,6 +602,41 @@ bool MetadataProvider::remove_name(
 void MetadataProvider::forget(const GuestIdTable::Identity& identity) const
 {
     guest_ids_->forget(identity);
+}
+
+void MetadataProvider::exchange_data(const std::filesystem::path& first,
+    const std::filesystem::path& second, std::error_code& error) const
+{
+    error.clear();
+    struct stat first_status { };
+    struct stat second_status { };
+    if (::lstat(first.c_str(), &first_status) != 0 ||
+        ::lstat(second.c_str(), &second_status) != 0) {
+        error.assign(errno, std::generic_category());
+        return;
+    }
+    const auto first_attributes = host_catalog_attributes(first);
+    const auto second_attributes = host_catalog_attributes(second);
+    if (!exchange_host_names(first, second, error))
+        return;
+    exchange_resource_sidecars(
+        resource_sidecar(first), resource_sidecar(second), error);
+    replace_host_catalog_attributes(
+        first, second_attributes, first_attributes, error);
+    replace_host_catalog_attributes(
+        second, first_attributes, second_attributes, error);
+    if (::chmod(first.c_str(), first_status.st_mode & 07777U) != 0 ||
+        ::chmod(second.c_str(), second_status.st_mode & 07777U) != 0) {
+        error.assign(errno, std::generic_category());
+    }
+    const auto identity = [](const struct stat& status) {
+        return GuestIdTable::Identity {
+            static_cast<std::uint64_t>(status.st_dev),
+            static_cast<std::uint64_t>(status.st_ino)
+        };
+    };
+    guest_ids_->exchange(identity(first_status), identity(second_status));
+    invalidate_xattrs();
 }
 
 std::uint64_t XattrCache::epoch() const
@@ -620,8 +842,7 @@ bool MetadataProvider::valid_request(const AttributeRequest& request)
     if (request.volume != 0) {
         return (request.common & ~volume_common_supported_mask) == 0 &&
                (request.volume & ~volume_valid_mask) == 0 &&
-               (request.volume & volume_info) != 0 && request.directory == 0 &&
-               request.file == 0;
+               request.directory == 0 && request.file == 0;
     }
     return (request.directory & ~directory_supported_mask) == 0 &&
            (request.file & ~file_supported_mask) == 0;
@@ -635,8 +856,8 @@ std::size_t MetadataProvider::fixed_block_size(const AttributeRequest& request)
 }
 
 std::vector<std::byte> MetadataProvider::pack_attributes(
-    const Metadata& metadata, const AttributeRequest& request,
-    std::string_view guest_path)
+    const Metadata& metadata, const VolumeMetadata& volume,
+    const AttributeRequest& request, std::string_view guest_path)
 {
     using namespace attribute;
     const auto fixed_size =
@@ -679,10 +900,10 @@ std::vector<std::byte> MetadataProvider::pack_attributes(
         word(static_cast<std::uint32_t>(metadata.name.size() + 1U));
     }
     if (request.common & common_device)
-        word(hfs_device);
+        word(volume.device);
     if (request.common & common_fsid) {
-        word(hfs_device);
-        word(0);
+        word(volume.device);
+        word(volume.filesystem_type);
     }
     if (request.common & common_object_type)
         word(metadata.object_type);
@@ -776,7 +997,7 @@ std::vector<std::byte> MetadataProvider::pack_attributes(
 
 std::vector<std::byte> MetadataProvider::pack_volume_attributes(
     const Metadata& root, const VolumeMetadata& volume,
-    const AttributeRequest& request)
+    const VolumeSupport& support, const AttributeRequest& request)
 {
     using namespace attribute;
     const auto fixed_size = 4U + common_fixed_size(request.common) +
@@ -833,9 +1054,9 @@ std::vector<std::byte> MetadataProvider::pack_volume_attributes(
     if (request.common & common_name)
         string(volume.name);
     if (request.common & common_device)
-        word(hfs_device);
+        word(volume.device);
     if (request.common & common_fsid) {
-        word(hfs_device);
+        word(volume.device);
         word(volume.filesystem_type);
     }
     if (request.common & common_object_type)
@@ -919,19 +1140,24 @@ std::vector<std::byte> MetadataProvider::pack_volume_attributes(
     if (mask & volume_encodings_used)
         wide(volume.encodings_used);
     if (mask & volume_capabilities) {
-        constexpr std::array<std::uint32_t, 8> capabilities { 0x00000f0fU,
-            0x000003dfU, 0, 0, 0x00000fffU, 0x000003ffU, 0, 0 };
-        for (const auto value : capabilities)
-            word(value);
+        for (const auto& values :
+            { support.capabilities, support.known_capabilities }) {
+            for (const auto value : values)
+                word(value);
+            word(0);
+            word(0);
+        }
+    }
+    if (mask & volume_uuid) {
+        std::ranges::copy(volume.uuid,
+            result.begin() + static_cast<std::ptrdiff_t>(cursor));
+        cursor += volume.uuid.size();
     }
     if (mask & volume_attributes) {
-        constexpr std::array<std::uint32_t, 5> attributes { 0x003f'ffffU,
-            volume_valid_mask, directory_supported_mask, 0x0000'7fffU,
-            0x0000'0003U };
-        for (const auto value : attributes)
-            word(value);
-        for (const auto value : attributes)
-            word(value);
+        for (std::size_t set = 0; set < 2; ++set) {
+            for (const auto value : support.attributes)
+                word(value);
+        }
     }
     return result;
 }

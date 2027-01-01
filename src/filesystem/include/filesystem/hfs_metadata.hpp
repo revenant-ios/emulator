@@ -56,7 +56,7 @@ namespace attribute {
     inline constexpr std::uint32_t common_full_path = 0x08000000U;
     inline constexpr std::uint32_t common_returned_attributes = 0x80000000U;
     inline constexpr std::uint32_t common_supported_mask = 0x8e27ffffU;
-    inline constexpr std::uint32_t volume_common_supported_mask = 0x8027ffffU;
+    inline constexpr std::uint32_t volume_common_supported_mask = 0x8027efffU;
 
     inline constexpr std::uint32_t volume_filesystem_type = 0x00000001U;
     inline constexpr std::uint32_t volume_signature = 0x00000002U;
@@ -76,9 +76,10 @@ namespace attribute {
     inline constexpr std::uint32_t volume_mounted_device = 0x00008000U;
     inline constexpr std::uint32_t volume_encodings_used = 0x00010000U;
     inline constexpr std::uint32_t volume_capabilities = 0x00020000U;
+    inline constexpr std::uint32_t volume_uuid = 0x00040000U;
     inline constexpr std::uint32_t volume_attributes = 0x40000000U;
     inline constexpr std::uint32_t volume_info = 0x80000000U;
-    inline constexpr std::uint32_t volume_valid_mask = 0xc003ffffU;
+    inline constexpr std::uint32_t volume_valid_mask = 0xc007ffffU;
 
     inline constexpr std::uint32_t directory_link_count = 0x00000001U;
     inline constexpr std::uint32_t directory_entry_count = 0x00000002U;
@@ -152,7 +153,25 @@ struct MetadataOverride {
     std::optional<std::uint32_t> data_protection_class;
 };
 
+struct VolumeSupport {
+    std::array<std::uint32_t, 2> capabilities { };
+    std::array<std::uint32_t, 2> known_capabilities { };
+    std::array<std::uint32_t, 5> attributes { };
+};
+
+inline constexpr VolumeSupport launch_volume_support {
+    { 0x0000'0f0fU, 0x0000'03dfU }, { 0x0000'0fffU, 0x0000'03ffU },
+    { 0x003f'ffffU, 0xc003'ffffU, 0x0000'0007U, 0x0000'7fffU, 0x0000'0003U }
+};
+
+inline constexpr VolumeSupport file_id_volume_support {
+    { 0x0001'6f9fU, 0x0000'47dfU }, { 0x0001'7fffU, 0x0000'57ffU },
+    { 0x9fe7'efffU, 0x4007'ffffU, 0x0000'0007U, 0x0000'363fU, 0x0000'0000U }
+};
+
 struct VolumeMetadata {
+    std::uint32_t device { 0x0e00'0001U };
+    std::array<std::byte, 16> uuid { };
     std::string name { "Heavenly1A543a.UserBundle" };
     std::string mount_point { "/" };
     std::string mounted_device { "/dev/disk0s1" };
@@ -180,7 +199,9 @@ public:
 
     [[nodiscard]] std::uint32_t id_for(
         const Identity& identity, std::string_view guest_path);
+    [[nodiscard]] std::optional<Identity> identity_of(std::uint32_t id) const;
     void forget(const Identity& identity);
+    void exchange(const Identity& first, const Identity& second);
     [[nodiscard]] std::size_t collisions() const;
 
 private:
@@ -221,6 +242,8 @@ public:
     bool remove_name(
         const std::filesystem::path& path, std::error_code& error) const;
     void forget(const GuestIdTable::Identity& identity) const;
+    void exchange_data(const std::filesystem::path& first,
+        const std::filesystem::path& second, std::error_code& error) const;
     void invalidate_xattrs() const;
 
     [[nodiscard]] std::optional<Metadata> query(
@@ -230,11 +253,13 @@ public:
     [[nodiscard]] static std::size_t fixed_block_size(
         const AttributeRequest& request);
     [[nodiscard]] static std::vector<std::byte> pack_attributes(
-        const Metadata& metadata, const AttributeRequest& request,
-        std::string_view guest_path = {});
+        const Metadata& metadata, const VolumeMetadata& volume,
+        const AttributeRequest& request, std::string_view guest_path = {});
+    [[nodiscard]] std::optional<std::filesystem::path> guest_path_of_id(
+        std::uint32_t id) const;
     [[nodiscard]] static std::vector<std::byte> pack_volume_attributes(
         const Metadata& root_metadata, const VolumeMetadata& volume,
-        const AttributeRequest& request);
+        const VolumeSupport& support, const AttributeRequest& request);
     [[nodiscard]] std::optional<std::vector<std::byte>> named_attribute(
         const std::filesystem::path& path, std::string_view name,
         bool follow_symlink) const;
