@@ -53,7 +53,10 @@ A session's copy of the root is prepared when it starts, as the toolchain's emul
   device. `--setup-version N` overrides the reading.
 - Auto-Lock is set to Never in every session's copy: `autoLockTime` is -1 in `com.apple.springboard.plist`, the value the
   Settings pane writes for Never. The firmware's own files are not changed, and the Lock button still locks the session.
-  Auto-Lock does not stop the display from sleeping on its own; that is a separate cause.
+- The display stays lit: `SBDisableAutoDim` is true in the same file. SpringBoard's own switch turns off its automatic dimming
+  and the turn-off that follows it; without it the display goes dark about a minute after the unlock, and the device locks.
+  Both keys are merged into the file the session copy already holds, so its other preferences are kept. They are written
+  when the session prepares its root, before SpringBoard starts (`src/session_client/screen.cpp`).
 - `--boot-args` is passed only when given. An ad-hoc signed application runs in the emulator without
   `cs_enforcement_disable=1`: the kernel accepts it, and the install path needs no boot argument either. installd refuses
   an ad-hoc application when it installs one itself, which is why the host copies the application and the guest does the rest.

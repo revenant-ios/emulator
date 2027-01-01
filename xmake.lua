@@ -199,6 +199,17 @@ target("emulator_device_names_test")
     add_deps("emulator_session_client")
     add_tests("device_names")
 
+target("emulator_session_screen_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/session_screen_test.cpp")
+    add_deps("emulator_session_client")
+    add_tests("session_screen")
+    on_test(function (target, opt)
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("session-screen")}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
+
 target("emulator_macho_encryption_test")
     set_kind("binary")
     set_default(false)

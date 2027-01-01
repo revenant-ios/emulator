@@ -4,5 +4,6 @@
 
 target("emulator_session_client")
     set_kind("static")
-    add_files("client.cpp", "c_api.cpp", "package.cpp", "setup_version.cpp")
+    add_files("client.cpp", "c_api.cpp", "package.cpp", "screen.cpp", "setup_version.cpp")
+    add_frameworks("CoreFoundation", {public = true})
     add_deps("emulator_session_protocol", {public = true})
