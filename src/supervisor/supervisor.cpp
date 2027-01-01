@@ -59,6 +59,7 @@ constexpr std::size_t maximum_child_line_bytes = 1024U * 1024U;
 constexpr int listen_backlog = 8;
 constexpr std::int64_t quit_grace_ms = 20000;
 constexpr std::int64_t settle_quiet_ms = 2000;
+constexpr std::int64_t settle_timeout_ms = 120'000;
 constexpr std::int64_t frame_check_ms = 50;
 constexpr std::size_t maximum_frame_rate = 30;
 constexpr std::string_view control_prefix { "[control]" };
@@ -266,6 +267,7 @@ private:
         std::uint64_t client { 0 };
         std::optional<std::uint64_t> identity;
         std::int64_t last_change_ms { 0 };
+        std::int64_t started_ms { 0 };
     };
 
     JsonValue bye_message() const
@@ -328,7 +330,19 @@ private:
         if (child_ <= 0)
             return;
         int status = 0;
-        while (::waitpid(child_, &status, 0) < 0 && errno == EINTR) { }
+        const auto deadline = now_ms() + 10'000;
+        while (true) {
+            const auto reaped = ::waitpid(child_, &status, WNOHANG);
+            if (reaped == child_ || (reaped < 0 && errno != EINTR))
+                break;
+            if (now_ms() >= deadline) {
+                log_line("[session] the emulator did not exit within 10 seconds; killing it");
+                ::kill(child_, SIGKILL);
+                while (::waitpid(child_, &status, 0) < 0 && errno == EINTR) { }
+                break;
+            }
+            ::usleep(10'000);
+        }
         child_ = 0;
         exit_status_ = WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
         const auto description = WIFEXITED(status)
@@ -381,6 +395,10 @@ private:
         const auto found = clients_.find(id);
         if (found == clients_.end())
             return;
+        if (settle_ && settle_->client == id) {
+            log_line("[session] the client of settle " + settle_->id + " is gone; the settle is cancelled");
+            settle_.reset();
+        }
         ::close(found->second.descriptor);
         clients_.erase(found);
     }
@@ -606,7 +624,7 @@ private:
             send_reply(id, request_id, false, "a settle is already running", {});
             return;
         }
-        settle_ = Settle { std::to_string(++settle_count_), id, frames_->identity(), now_ms() };
+        settle_ = Settle { std::to_string(++settle_count_), id, frames_->identity(), now_ms(), now_ms() };
         send_reply(id, request_id, true, {}, { "[transition] settle id=" + settle_->id });
     }
 
@@ -614,6 +632,12 @@ private:
     {
         if (!settle_)
             return;
+        if (now_ms() - settle_->started_ms > settle_timeout_ms) {
+            const auto marker = "[transition] settle-timeout id=" + settle_->id;
+            broadcast_record(marker, settle_->client);
+            settle_.reset();
+            return;
+        }
         const auto identity = frames_->identity();
         if (identity && identity != settle_->identity) {
             settle_->identity = identity;
