@@ -41,6 +41,11 @@
 
 namespace emulator::client {
 
+namespace {
+    std::mutex spawned_supervisors_mutex;
+    std::set<pid_t> spawned_supervisors;
+}
+
 void check_control_text(std::string_view name, std::string_view text)
 {
     for (const auto character : text) {
@@ -657,8 +662,26 @@ std::vector<std::string> boot_arguments(EmulatorDialect dialect, const std::file
     const std::string& device, const std::filesystem::path& cache_folder, const std::string& graphics,
     const std::string& network, int time_dilation, const std::string& kernel_arguments);
 
+std::size_t reap_spawned_supervisors()
+{
+    std::lock_guard lock { spawned_supervisors_mutex };
+    std::size_t reaped_count = 0;
+    for (auto found = spawned_supervisors.begin(); found != spawned_supervisors.end();) {
+        int status = 0;
+        const auto reaped = ::waitpid(*found, &status, WNOHANG);
+        if (reaped == *found || (reaped < 0 && errno == ECHILD)) {
+            found = spawned_supervisors.erase(found);
+            ++reaped_count;
+        } else {
+            ++found;
+        }
+    }
+    return reaped_count;
+}
+
 LaunchResult launch_session(const LaunchOptions& options)
 {
+    reap_spawned_supervisors();
     if (!std::filesystem::is_regular_file(options.supervisor_program))
         throw ClientError { "no session supervisor at " + options.supervisor_program.string() };
     if (!std::filesystem::is_regular_file(options.emulator_program))
@@ -725,6 +748,8 @@ LaunchResult launch_session(const LaunchOptions& options)
     posix_spawnattr_destroy(&attributes);
     if (spawned != 0)
         throw ClientError { "cannot start " + program + ": " + std::strerror(spawned) };
+    std::lock_guard lock { spawned_supervisors_mutex };
+    spawned_supervisors.insert(result.pid);
     return result;
 }
 

@@ -95,6 +95,7 @@ struct LaunchResult {
 };
 
 [[nodiscard]] LaunchResult launch_session(const LaunchOptions& options);
+std::size_t reap_spawned_supervisors();
 void check_control_text(std::string_view name, std::string_view text);
 
 struct StartedSession {
