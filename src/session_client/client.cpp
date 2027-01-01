@@ -25,6 +25,7 @@
 
 #include <crt_externs.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <mach-o/dyld.h>
 #include <signal.h>
 #include <spawn.h>
@@ -143,6 +144,7 @@ namespace {
         posix_spawn_file_actions_adddup2(&actions, pipe_descriptors[1], 1);
         posix_spawn_file_actions_addclose(&actions, pipe_descriptors[0]);
         posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
         std::vector<char*> argv;
         const auto program_text = program.string();
         argv.push_back(const_cast<char*>(program_text.c_str()));
@@ -160,7 +162,22 @@ namespace {
         }
         ProcessOutput result;
         char buffer[4096];
+        const auto deadline = Clock::now() + std::chrono::seconds { 30 };
         while (true) {
+            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+            if (remaining <= 0) {
+                ::kill(child, SIGKILL);
+                ::close(pipe_descriptors[0]);
+                int ignored = 0;
+                while (::waitpid(child, &ignored, 0) < 0 && errno == EINTR) { }
+                throw ClientError { program_text + " did not finish within 30 seconds" };
+            }
+            pollfd descriptor { pipe_descriptors[0], POLLIN, 0 };
+            const auto ready = ::poll(&descriptor, 1, static_cast<int>(remaining));
+            if (ready < 0 && errno == EINTR)
+                continue;
+            if (ready <= 0)
+                continue;
             const auto count = ::read(pipe_descriptors[0], buffer, sizeof(buffer));
             if (count < 0 && errno == EINTR)
                 continue;
@@ -170,7 +187,19 @@ namespace {
         }
         ::close(pipe_descriptors[0]);
         int status = 0;
-        while (::waitpid(child, &status, 0) < 0 && errno == EINTR) { }
+        while (true) {
+            const auto reaped = ::waitpid(child, &status, WNOHANG);
+            if (reaped == child)
+                break;
+            if (reaped < 0 && errno != EINTR)
+                break;
+            if (Clock::now() >= deadline) {
+                ::kill(child, SIGKILL);
+                while (::waitpid(child, &status, 0) < 0 && errno == EINTR) { }
+                throw ClientError { program_text + " did not exit within 30 seconds" };
+            }
+            ::usleep(10'000);
+        }
         result.status = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
         return result;
     }
