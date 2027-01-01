@@ -1625,19 +1625,25 @@ std::filesystem::path executable_folder()
     return std::filesystem::canonical(path).parent_path();
 }
 
+std::filesystem::path bundled_helper_folder()
+{
+    const auto folder = executable_folder();
+    return folder.filename() == "MacOS" ? folder.parent_path() / "Helpers" : folder;
+}
+
 std::filesystem::path bundled_emulator_program()
 {
-    return executable_folder() / "ilemu";
+    return bundled_helper_folder() / "ilemu";
 }
 
 std::filesystem::path bundled_supervisor_program()
 {
-    return executable_folder() / "revenant-session";
+    return bundled_helper_folder() / "revenant-session";
 }
 
 std::filesystem::path bundled_installer_program()
 {
-    return executable_folder() / "revenant-installer";
+    return bundled_helper_folder() / "revenant-installer";
 }
 
 void check_deb_data_archive(const std::filesystem::path& archive)

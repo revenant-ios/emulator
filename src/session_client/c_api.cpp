@@ -117,7 +117,7 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
         object["application_firmware_folder"] = emulator::client::application_firmware_folder().string();
         object["supervisor"] = emulator::client::bundled_supervisor_program().string();
         object["emulator"] = emulator::client::bundled_emulator_program().string();
-        object["cli"] = (emulator::client::executable_folder() / "revenant-emulator").string();
+        object["cli"] = (emulator::client::bundled_helper_folder() / "revenant-emulator").string();
         return object;
     }
     if (function == "settings.load") {

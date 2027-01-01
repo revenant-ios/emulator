@@ -191,6 +191,7 @@ void save_settings(const std::filesystem::path& file, const Settings& settings);
 [[nodiscard]] std::uintmax_t folder_bytes(const std::filesystem::path& folder);
 [[nodiscard]] std::filesystem::path default_settings_file();
 [[nodiscard]] std::filesystem::path executable_folder();
+[[nodiscard]] std::filesystem::path bundled_helper_folder();
 [[nodiscard]] std::filesystem::path bundled_emulator_program();
 [[nodiscard]] std::filesystem::path bundled_supervisor_program();
 [[nodiscard]] std::filesystem::path bundled_installer_program();
