@@ -16,7 +16,10 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
     private let defaults: Defaults
     private let onClose: (String) -> Void
     private let frameView = FrameView()
-    private let statusLabel = NSTextField(labelWithString: "")
+    private let endedOverlay = NSView()
+    private let endedMessage = NSTextField(labelWithString: "The session has ended")
+    private let restartButton = NSButton(title: "Restart", target: nil, action: nil)
+    var onRestart: ((SessionInfo) -> Void)?
     private let control = DispatchQueue(label: "revenant.live-session.control")
     private let toolbarSource = ToolbarSource(buttons: [
         ToolbarButton(identifier: "home", label: "Home", symbol: "house.fill", action: #selector(LiveSessionController.home(_:))),
@@ -53,22 +56,24 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
             guard let self else { return }
             PackageDrop.handle(urls, into: self.session, in: self.window)
         }
-        statusLabel.alignment = .center
-        statusLabel.isHidden = true
-        statusLabel.setAccessibilityLabel("Session status")
+        endedOverlay.isHidden = true
+        endedOverlay.wantsLayer = true
+        endedOverlay.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.55).cgColor
         frameView.translatesAutoresizingMaskIntoConstraints = false
-        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        endedOverlay.translatesAutoresizingMaskIntoConstraints = false
 
         let content = NSView()
         content.addSubview(frameView)
-        content.addSubview(statusLabel)
+        content.addSubview(endedOverlay)
         NSLayoutConstraint.activate([
             frameView.topAnchor.constraint(equalTo: content.topAnchor),
             frameView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             frameView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             frameView.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            statusLabel.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            statusLabel.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+            endedOverlay.topAnchor.constraint(equalTo: content.topAnchor),
+            endedOverlay.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            endedOverlay.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            endedOverlay.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
         window.contentView = content
 
@@ -189,10 +194,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         ended = true
         reader?.cancel()
         reader = nil
-        statusLabel.stringValue = "The session has ended"
-        statusLabel.textColor = .white
-        statusLabel.font = .systemFont(ofSize: 13, weight: .medium)
-        statusLabel.isHidden = false
+        showEnded()
         if let reason {
             Problem.present(reason, in: window)
         }
@@ -201,6 +203,72 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
             closeConnection(connection)
         }
         toolbarSource.setAllEnabled(false)
+    }
+
+    private func showEnded() {
+        endedMessage.font = .systemFont(ofSize: 15, weight: .semibold)
+        endedMessage.textColor = .labelColor
+        endedMessage.alignment = .center
+        restartButton.bezelStyle = .rounded
+        restartButton.target = self
+        restartButton.action = #selector(restart(_:))
+        restartButton.keyEquivalent = "\r"
+        let stack = NSStackView(views: [endedMessage, restartButton])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 12
+        stack.edgeInsets = NSEdgeInsets(top: 18, left: 24, bottom: 18, right: 24)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let panel = NSView()
+        panel.wantsLayer = true
+        panel.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        panel.layer?.cornerRadius = 10
+        panel.translatesAutoresizingMaskIntoConstraints = false
+        panel.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: panel.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+        ])
+        endedOverlay.addSubview(panel)
+        NSLayoutConstraint.activate([
+            panel.centerXAnchor.constraint(equalTo: endedOverlay.centerXAnchor),
+            panel.centerYAnchor.constraint(equalTo: endedOverlay.centerYAnchor),
+        ])
+        endedOverlay.isHidden = false
+    }
+
+    @objc private func restart(_ sender: Any?) {
+        let device = session.device
+        let release = session.release
+        let label = session.label
+        restartButton.isEnabled = false
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { () throws -> SessionInfo in
+                guard let firmware = try Client.records("firmware").first(where: {
+                    $0.text("device") == device && $0.text("release") == release
+                }), let rootfs = firmware.text("rootfs") else {
+                    throw ClientError(message: "The firmware for this session is no longer installed.")
+                }
+                let reply = try Client.object("launch", ["device": device, "release": release, "rootfs": rootfs, "label": label])
+                guard let info = SessionInfo(reply) else {
+                    throw ClientError(message: "The session record cannot be read.")
+                }
+                return info
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(let info):
+                    self.onRestart?(info)
+                    self.window?.close()
+                case .failure(let error):
+                    self.restartButton.isEnabled = true
+                    Problem.present(error, in: self.window)
+                }
+            }
+        }
     }
 
     private func closeConnection(_ connection: Int) {

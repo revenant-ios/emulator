@@ -253,6 +253,10 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
             self?.liveWindows[id] = nil
         }
         liveWindows[session.id] = controller
+        controller.onRestart = { [weak self] restarted in
+            self?.refresh()
+            self?.open(restarted)
+        }
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
     }
