@@ -18,6 +18,14 @@ add_addons("toolchain " .. toolchain)
 add_repositories("revenant https://github.com/revenant-ios/revenant.git main")
 includes("@addon/toolchain/toolchain")
 
+target("emulator_firmware_recipe")
+    set_kind("phony")
+    on_load(function (target)
+        import("tools.firmware_recipe", {rootdir = os.projectdir()}).generate(
+            path.join(os.projectdir(), "build", "generated", "firmware_recipe.cpp"), toolchain)
+    end)
+
+
 option("emulator_vulkan")
     set_default(true)
     set_showmenu(true)
@@ -332,3 +340,13 @@ target("emulator_macho_encryption_test")
     add_deps("emulator_session_client")
     add_tests("macho_encryption")
 
+target("emulator_firmware_recipe_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/firmware_recipe_test.cpp")
+    add_deps("emulator_session_client")
+    add_tests("firmware_recipe")
+    on_test(function (target, opt)
+        opt.runargs = {(import("tools.firmware_recipe", {rootdir = os.projectdir()}).recipe_file(toolchain))}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
