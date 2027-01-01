@@ -24,6 +24,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         ToolbarButton(identifier: "screenshot", label: "Screenshot", symbol: "camera.fill", action: #selector(LiveSessionController.saveScreenshot(_:))),
     ])
     private var connection: Int?
+    private var screenSize = CGSize.zero
     private var reader: Thread?
     private var ended = false
     private var closing = false
@@ -39,7 +40,6 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                               backing: .buffered, defer: false)
         window.title = session.displayName
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 240, height: 360)
         super.init(window: window)
         window.delegate = self
 
@@ -165,11 +165,23 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         case .frame(let image):
             guard !ended else { return }
             frameView.image = image
+            fitWindow(to: image.size)
         case .record(let text):
             logController?.append(text)
         case .ended(let reason):
             end(reason)
         }
+    }
+
+    private func fitWindow(to size: CGSize) {
+        guard let window, size.width > 0, size.height > 0, size != screenSize else { return }
+        screenSize = size
+        window.contentAspectRatio = size
+        window.contentMinSize = NSSize(width: 240, height: (240 * size.height / size.width).rounded(.up))
+        let top = window.frame.maxY
+        let width = window.contentRect(forFrameRect: window.frame).width
+        window.setContentSize(NSSize(width: width, height: (width * size.height / size.width).rounded()))
+        window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: top))
     }
 
     private func end(_ reason: Error?) {
