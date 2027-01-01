@@ -201,6 +201,7 @@ namespace syscall {
     inline constexpr std::uint32_t get_thread_identity = 286;
     inline constexpr std::uint32_t get_priority = 100;
     inline constexpr std::uint32_t unlink = 10;
+    inline constexpr std::uint32_t exchange_data = 223;
     inline constexpr std::uint32_t change_mode = 15;
     inline constexpr std::uint32_t change_owner = 16;
     inline constexpr std::uint32_t change_flags = 34;
