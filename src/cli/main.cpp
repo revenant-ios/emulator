@@ -463,9 +463,10 @@ int command_devices(const Arguments& arguments)
 
 int command_firmware(const Arguments& arguments)
 {
-    const auto firmware = emulator::client::installed_firmware(arguments.option("--firmware-folder")
+    auto firmware = emulator::client::installed_firmware(arguments.option("--firmware-folder")
         ? std::optional<std::filesystem::path> { *arguments.option("--firmware-folder") }
         : std::nullopt);
+    emulator::client::mark_startable(firmware, emulator::client::bundled_emulator_program());
     if (arguments.flag("--json")) {
         auto array = JsonValue::array();
         for (const auto& item : firmware) {
@@ -477,6 +478,7 @@ int command_firmware(const Arguments& arguments)
             entry["state"] = "installed";
             entry["rootfs"] = item.rootfs.string();
             entry["owned_by_application"] = item.owned_by_application;
+            entry["startable"] = item.startable;
             array.push_back(entry);
         }
         print_json(array);
@@ -493,6 +495,7 @@ int command_firmware(const Arguments& arguments)
             previous = item.device;
         }
         std::cout << "  [installed] " << item.release << (item.build.empty() ? "" : " (" + item.build + ")")
+                  << (item.startable ? "" : " (the emulator cannot start this device)")
                   << '\t' << item.rootfs.string() << '\n';
     }
     return exit_ok;
