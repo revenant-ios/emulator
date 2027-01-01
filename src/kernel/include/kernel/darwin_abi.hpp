@@ -95,6 +95,12 @@ namespace fcntl_command {
     inline constexpr std::uint32_t add_detached_signatures = 59;
     inline constexpr std::uint32_t add_file_signatures = 61;
     inline constexpr std::uint32_t get_protection_class = 63;
+    inline constexpr std::uint32_t set_protection_class = 64;
+}
+
+namespace protection_class {
+    inline constexpr std::uint32_t last = 6;
+    inline constexpr std::uint32_t volume_default = 0xffffffffU;
 }
 
 namespace ptrace_request {
