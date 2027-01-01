@@ -45,7 +45,7 @@ enum PackageDrop {
             }
             return nil
         case "deb":
-            return "This is a .deb package. The device has no dpkg, so it cannot be installed here."
+            return nil
         default:
             return "This file is not an app this session can install."
         }
