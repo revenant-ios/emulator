@@ -99,6 +99,18 @@ int main(int argc, char** argv)
         CHECK(emulator::client::reap_spawned_supervisors() == 0);
     }
 
+    {
+        auto too_fast = options_for(root, quick);
+        too_fast.time_dilation = 17;
+        bool refused_dilation = false;
+        try {
+            static_cast<void>(emulator::client::launch_session(too_fast));
+        } catch (const emulator::client::ClientError&) {
+            refused_dilation = true;
+        }
+        CHECK(refused_dilation);
+    }
+
     const auto hanging = root / "hanging-supervisor";
     script(hanging, "echo $$ > \"$(dirname \"$0\")/hanging.pid\"\nexec sleep 600\n");
     bool threw = false;

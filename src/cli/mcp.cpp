@@ -321,7 +321,8 @@ int run_mcp_server()
     while (std::getline(std::cin, line)) {
         if (line.empty())
             continue;
-        const auto request = JsonValue::parse(line);
+        constexpr std::size_t maximum_request_bytes = 1024 * 1024;
+        const auto request = line.size() > maximum_request_bytes ? std::optional<JsonValue> { } : JsonValue::parse(line);
         std::string output;
         if (!request || !request->is_object()) {
             output = error_response(JsonValue { }, -32700, "parse error").dump();

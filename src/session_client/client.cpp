@@ -476,6 +476,9 @@ std::unique_ptr<Connection> Connection::open(const std::filesystem::path& socket
         !connection->impl_->hello) {
         throw ClientError { "no hello from " + text };
     }
+    const auto* version = connection->impl_->hello->find("protocol");
+    if (!version || !version->as_number() || static_cast<int>(*version->as_number()) != protocol::protocol_version)
+        throw ClientError { "the session at " + text + " speaks another protocol version" };
     return connection;
 }
 
@@ -682,6 +685,8 @@ std::size_t reap_spawned_supervisors()
 LaunchResult launch_session(const LaunchOptions& options)
 {
     reap_spawned_supervisors();
+    if (options.time_dilation < 1 || options.time_dilation > 16)
+        throw ClientError { "the time dilation must be from 1 to 16, not " + std::to_string(options.time_dilation) };
     if (!std::filesystem::is_regular_file(options.supervisor_program))
         throw ClientError { "no session supervisor at " + options.supervisor_program.string() };
     if (!std::filesystem::is_regular_file(options.emulator_program))
@@ -1132,6 +1137,8 @@ namespace {
                 std::string size_text;
                 fields >> permissions >> owner >> size_text;
                 if (size_text.empty() || size_text.find_first_not_of("0123456789") != std::string::npos)
+                    throw RefusedError { "the package data has a malformed size, so it is refused" };
+                if (size_text.size() > 18)
                     throw RefusedError { "the package data has a malformed size, so it is refused" };
                 total += std::stoull(size_text);
                 if (total > maximum_bytes)
