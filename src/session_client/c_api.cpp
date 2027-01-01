@@ -69,6 +69,7 @@ JsonValue firmware_json(const emulator::client::Firmware& firmware)
     entry["state"] = firmware.state == emulator::client::FirmwareState::Installed ? "installed" : "other";
     entry["rootfs"] = firmware.rootfs.string();
     entry["owned_by_application"] = firmware.owned_by_application;
+    entry["startable"] = firmware.startable;
     return entry;
 }
 
@@ -83,10 +84,11 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
     if (function == "firmware") {
         auto array = JsonValue::array();
         const auto folder = text_argument(arguments, "application_folder");
-        for (const auto& firmware : emulator::client::installed_firmware(
-                 folder.empty() ? std::nullopt : std::optional<std::filesystem::path> { folder })) {
-            array.push_back(firmware_json(firmware));
-        }
+        auto firmware = emulator::client::installed_firmware(
+            folder.empty() ? std::nullopt : std::optional<std::filesystem::path> { folder });
+        emulator::client::mark_startable(firmware, emulator::client::bundled_emulator_program());
+        for (const auto& item : firmware)
+            array.push_back(firmware_json(item));
         return array;
     }
     if (function == "devices") {

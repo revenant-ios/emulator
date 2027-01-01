@@ -620,6 +620,9 @@ LaunchResult launch_session(const LaunchOptions& options)
         throw ClientError { "no emulator program at " + options.emulator_program.string() };
     if (!std::filesystem::is_directory(options.firmware_rootfs))
         throw ClientError { "no root filesystem at " + options.firmware_rootfs.string() };
+    const auto devices = list_devices(options.emulator_program);
+    if (std::find(devices.begin(), devices.end(), options.device) == devices.end())
+        throw ClientError { "the emulator cannot start " + options.device };
     const auto token = random_token();
     LaunchResult result;
     result.run_folder = options.runs_folder / ("run-" + token + ".noindex");
@@ -1264,6 +1267,13 @@ std::string device_display_name(std::string_view identifier)
             return device.name;
     }
     return std::string { identifier };
+}
+
+void mark_startable(std::vector<Firmware>& firmware, const std::filesystem::path& emulator_program)
+{
+    const auto devices = list_devices(emulator_program);
+    for (auto& item : firmware)
+        item.startable = std::find(devices.begin(), devices.end(), item.device) != devices.end();
 }
 
 std::optional<std::string> capture_output(const std::filesystem::path& program,
