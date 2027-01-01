@@ -5,6 +5,7 @@
 #include "session_client/screen.hpp"
 
 #include "session_client/client.hpp"
+#include "session_protocol/file_io.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
 
@@ -77,11 +78,13 @@ void keep_screen_lit(const std::filesystem::path& rootfs)
         kCFPropertyListBinaryFormat_v1_0, 0, nullptr) };
     if (!encoded.get())
         throw ClientError { "cannot encode " + file.string() };
-    std::ofstream output { file, std::ios::binary | std::ios::trunc };
-    output.write(reinterpret_cast<const char*>(CFDataGetBytePtr(static_cast<CFDataRef>(encoded.get()))),
-        CFDataGetLength(static_cast<CFDataRef>(encoded.get())));
-    if (!output)
+    const std::string_view bytes { reinterpret_cast<const char*>(CFDataGetBytePtr(static_cast<CFDataRef>(encoded.get()))),
+        static_cast<std::size_t>(CFDataGetLength(static_cast<CFDataRef>(encoded.get()))) };
+    try {
+        emulator::protocol::write_file_checked(file, bytes);
+    } catch (const std::runtime_error&) {
         throw ClientError { "cannot write " + file.string() };
+    }
 }
 
 }

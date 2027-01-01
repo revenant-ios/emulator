@@ -210,6 +210,17 @@ target("emulator_deb_archive_test")
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
 
+target("emulator_file_io_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/file_io_test.cpp")
+    add_deps("emulator_session_client")
+    add_tests("file_io")
+    on_test(function (target, opt)
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("file-io")}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
+
 target("emulator_package_inspect_test")
     set_kind("binary")
     set_default(false)

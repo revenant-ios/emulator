@@ -37,6 +37,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "session_protocol/file_io.hpp"
 #include "session_protocol/session_registry.hpp"
 
 namespace emulator::client {
@@ -126,8 +127,7 @@ namespace {
         if (text.find(line) == std::string::npos) {
             if (!text.empty() && text.back() != '\n')
                 text += '\n';
-            std::ofstream output { conf, std::ios::binary | std::ios::trunc };
-            output << text << line;
+            protocol::write_file_checked(conf, text + line);
         }
     }
 
@@ -933,8 +933,7 @@ namespace {
         const auto results = requests / (token + ".result");
         const auto temporary = requests / (token + ".request.tmp");
         {
-            std::ofstream output { temporary, std::ios::binary | std::ios::trunc };
-            output << body;
+            protocol::write_file_checked(temporary, body);
         }
         std::filesystem::rename(temporary, request);
         const auto deadline = Clock::now() + timeout;
@@ -1176,8 +1175,7 @@ namespace {
 
     void write_bytes(const std::filesystem::path& path, const std::string& bytes)
     {
-        std::ofstream output { path, std::ios::binary | std::ios::trunc };
-        output << bytes;
+        protocol::write_file_checked(path, bytes);
     }
 
     void install_bundle(const SessionRecord& session, const std::filesystem::path& bundle, InstallResult& result,
@@ -1565,12 +1563,7 @@ void save_settings(const std::filesystem::path& file, const Settings& settings)
         object["emulator_program"] = settings.emulator_program->string();
     std::filesystem::create_directories(file.parent_path());
     const auto temporary = std::filesystem::path { file.string() + ".partial" };
-    {
-        std::ofstream output { temporary, std::ios::binary | std::ios::trunc };
-        output << object.dump() << '\n';
-        if (!output)
-            throw ClientError { "cannot write " + temporary.string() };
-    }
+    protocol::write_file_checked(temporary, object.dump() + "\n");
     std::filesystem::rename(temporary, file);
 }
 

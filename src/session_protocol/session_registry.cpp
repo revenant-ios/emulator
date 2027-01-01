@@ -5,6 +5,7 @@
 // Announce emulator sessions in a per-user folder, list them and remove the entries of processes that ended.
 
 #include "session_protocol/session_registry.hpp"
+#include "session_protocol/file_io.hpp"
 
 #include <cerrno>
 #include <cstdio>
@@ -129,13 +130,7 @@ void announce_session(const std::filesystem::path& folder, const SessionRecord& 
     const auto destination = folder / (record.id + std::string { announcement_suffix });
     const auto staging = folder / (record.id + ".json.partial");
     const auto text = session_record_to_json(record).dump() + "\n";
-    {
-        std::ofstream output { staging, std::ios::binary | std::ios::trunc };
-        output << text;
-        output.flush();
-        if (!output)
-            throw std::runtime_error { "cannot write " + staging.string() };
-    }
+    write_file_checked(staging, text);
     if (::chmod(staging.c_str(), 0600) != 0 || std::rename(staging.c_str(), destination.c_str()) != 0)
         throw std::runtime_error { "cannot announce session at " + destination.string() };
 }
