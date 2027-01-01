@@ -8,11 +8,14 @@
 
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <cstdint>
 #include <iterator>
+#include <system_error>
+#include <unistd.h>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -165,9 +168,8 @@ JsonValue call_start_session(const JsonValue& arguments)
     options.time_dilation = settings.time_dilation;
     options.network = settings.network;
     options.graphics = settings.graphics;
-    const auto launched = emulator::client::launch_session(options);
-    const auto record = emulator::client::wait_for_announcement(sessions_folder, launched.pid, std::chrono::seconds { 120 });
-    return text_content(emulator::protocol::session_record_to_json(record).dump(), false);
+    const auto started = emulator::client::start_session(options, std::chrono::seconds { 120 }, true);
+    return text_content(emulator::protocol::session_record_to_json(started.record).dump(), false);
 }
 
 JsonValue call_stop_session(const JsonValue& arguments)
@@ -187,11 +189,32 @@ JsonValue call_operation(const std::string& name, const JsonValue& arguments)
     if (!record)
         throw ClientError { "no session matches; start one or pass session" };
     auto connection = Connection::open(record->socket, std::chrono::seconds { 10 });
-    const auto reply = emulator::client::execute(*connection, name, arguments, std::chrono::seconds { 60 });
     if (name == "screenshot") {
-        const auto path = *arguments.find("path")->as_string();
+        const auto folder = emulator::protocol::default_runs_folder().parent_path() / "screenshots";
+        std::filesystem::create_directories(folder);
+        const auto path = folder / ("mcp-" + std::to_string(::getpid()) + "-" + std::to_string(std::time(nullptr)) + ".png");
+        auto request = arguments;
+        request["path"] = path.string();
+        const auto reply = emulator::client::execute(*connection, name, request, std::chrono::seconds { 60 });
+        const auto* ok = reply.find("ok");
+        if (!ok || ok->as_bool() != true) {
+            std::error_code ignored;
+            std::filesystem::remove(path, ignored);
+            throw ClientError { "the session did not write a screenshot" };
+        }
+        std::error_code status_error;
+        const auto size = std::filesystem::is_regular_file(path, status_error) ? std::filesystem::file_size(path, status_error) : 0;
+        constexpr std::uintmax_t maximum_screenshot_bytes = 32 * 1024 * 1024;
+        if (status_error || size == 0 || size > maximum_screenshot_bytes) {
+            std::error_code ignored;
+            std::filesystem::remove(path, ignored);
+            throw ClientError { "the screenshot is not a regular file of up to 32 MiB" };
+        }
         std::ifstream input { path, std::ios::binary };
         std::vector<std::uint8_t> bytes { std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> { } };
+        input.close();
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
         auto content = JsonValue::array();
         auto image = JsonValue::object();
         image["type"] = "image";
@@ -202,6 +225,7 @@ JsonValue call_operation(const std::string& name, const JsonValue& arguments)
         result["content"] = content;
         return result;
     }
+    const auto reply = emulator::client::execute(*connection, name, arguments, std::chrono::seconds { 60 });
     return text_content(reply.dump(), false);
 }
 
