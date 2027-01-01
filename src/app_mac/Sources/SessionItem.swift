@@ -141,7 +141,7 @@ final class SessionItem: NSCollectionViewItem {
 
     override func mouseDown(with event: NSEvent) {
         super.mouseDown(with: event)
-        if event.clickCount == 2 {
+        if event.clickCount == 1 && !event.modifierFlags.contains(.control) {
             onOpen?()
         }
     }

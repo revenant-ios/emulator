@@ -138,6 +138,10 @@ struct InstalledApplication {
 [[nodiscard]] std::optional<int> setup_version_in(const std::vector<std::uint8_t>& data);
 [[nodiscard]] GuestAnswer launch_application(const SessionRecord& session, std::string_view bundle_identifier,
     std::chrono::milliseconds timeout);
+[[nodiscard]] GuestAnswer quit_application(const SessionRecord& session, std::string_view bundle_identifier,
+    std::chrono::milliseconds timeout);
+[[nodiscard]] GuestAnswer delete_application(const SessionRecord& session, std::string_view bundle_identifier,
+    std::chrono::milliseconds timeout);
 
 enum class FirmwareState { NotDownloaded, Downloading, Installed, Failed };
 

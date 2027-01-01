@@ -1373,6 +1373,20 @@ GuestAnswer launch_application(const SessionRecord& session, std::string_view bu
     return ask_guest(session, "kind=launch\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
 }
 
+GuestAnswer quit_application(const SessionRecord& session, std::string_view bundle_identifier,
+    std::chrono::milliseconds timeout)
+{
+    check_control_text("bundle identifier", bundle_identifier);
+    return ask_guest(session, "kind=quit\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
+}
+
+GuestAnswer delete_application(const SessionRecord& session, std::string_view bundle_identifier,
+    std::chrono::milliseconds timeout)
+{
+    check_control_text("bundle identifier", bundle_identifier);
+    return ask_guest(session, "kind=delete\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
+}
+
 std::vector<InstalledApplication> installed_applications(const SessionRecord& session, std::string_view application_type,
     std::chrono::milliseconds timeout)
 {

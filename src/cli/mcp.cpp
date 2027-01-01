@@ -124,6 +124,26 @@ JsonValue tool_list()
     stop["inputSchema"] = stop_schema;
     tools.push_back(stop);
 
+    for (const auto& [tool_name, description] : std::vector<std::pair<std::string, std::string>> {
+            { "quit_app", "quit a running application of a session through SpringBoard; arguments: identifier" },
+            { "delete_app", "delete an installed user application of a session through installd; arguments: identifier" } }) {
+        auto entry = JsonValue::object();
+        entry["name"] = tool_name;
+        entry["description"] = description;
+        auto properties = JsonValue::object();
+        auto session_property = JsonValue::object();
+        session_property["type"] = "string";
+        properties["session"] = session_property;
+        auto identifier_property = JsonValue::object();
+        identifier_property["type"] = "string";
+        properties["identifier"] = identifier_property;
+        auto schema = JsonValue::object();
+        schema["type"] = "object";
+        schema["properties"] = properties;
+        entry["inputSchema"] = schema;
+        tools.push_back(entry);
+    }
+
     auto result = JsonValue::object();
     result["tools"] = tools;
     return result;
@@ -230,6 +250,21 @@ JsonValue call_tool(const JsonValue& params)
         return call_start_session(arguments);
     if (tool == "stop_session")
         return call_stop_session(arguments);
+    if (tool == "quit_app" || tool == "delete_app") {
+        const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+            session_argument(arguments));
+        if (!record)
+            throw ClientError { "no session matches; start one or pass session" };
+        const auto identifier = arguments.find("identifier") && arguments.find("identifier")->as_string()
+            ? *arguments.find("identifier")->as_string()
+            : std::string { };
+        const auto answer = tool == "quit_app"
+            ? emulator::client::quit_application(*record, identifier, std::chrono::seconds { 60 })
+            : emulator::client::delete_application(*record, identifier, std::chrono::seconds { 120 });
+        if (!answer.ok)
+            throw ClientError { answer.error.empty() ? tool + " was refused by the session" : answer.error };
+        return text_content((tool == "quit_app" ? "quit " : "deleted ") + identifier, false);
+    }
     return call_operation(tool, arguments);
 }
 

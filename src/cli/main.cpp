@@ -393,6 +393,42 @@ int command_install(const Arguments& arguments)
     return exit_ok;
 }
 
+int report_guest_answer(const Arguments& arguments, const emulator::client::GuestAnswer& answer, const std::string& verb,
+    const std::string& identifier)
+{
+    if (arguments.flag("--json")) {
+        auto object = JsonValue::object();
+        object[verb] = answer.ok;
+        object["error"] = answer.error;
+        print_json(object);
+        return answer.ok ? exit_ok : exit_failed;
+    }
+    if (!answer.ok) {
+        print_guest_failure(answer.error, answer.details);
+        return exit_failed;
+    }
+    std::cout << verb << " " << identifier << '\n';
+    return exit_ok;
+}
+
+int command_quit_app(const Arguments& arguments)
+{
+    if (arguments.positional.size() != 1)
+        throw UsageError { "quit-app takes one bundle identifier" };
+    const auto record = select_session(arguments);
+    const auto answer = emulator::client::quit_application(record, arguments.positional.front(), timeout_of(arguments, 60));
+    return report_guest_answer(arguments, answer, "quit", arguments.positional.front());
+}
+
+int command_delete_app(const Arguments& arguments)
+{
+    if (arguments.positional.size() != 1)
+        throw UsageError { "delete-app takes one bundle identifier" };
+    const auto record = select_session(arguments);
+    const auto answer = emulator::client::delete_application(record, arguments.positional.front(), timeout_of(arguments, 120));
+    return report_guest_answer(arguments, answer, "deleted", arguments.positional.front());
+}
+
 int command_launch(const Arguments& arguments)
 {
     if (arguments.positional.size() != 1)
@@ -521,6 +557,8 @@ void usage()
         "  inspect PACKAGE [--json]   an .ipa, .deb or .app: kind, identifier, version, encryption\n"
         "  install PACKAGE [--session SEL] [--timeout SECONDS]   places it in the session's /Applications (or its .deb data) and refreshes it\n"
         "  launch BUNDLE-ID [--session SEL] [--timeout SECONDS]   launches an installed application through SpringBoard\n"
+        "  quit-app BUNDLE-ID [--session SEL] [--timeout SECONDS]   quits a running application through SpringBoard\n"
+        "  delete-app BUNDLE-ID [--session SEL] [--timeout SECONDS]   removes an installed user application through installd\n"
         "  apps [--session SEL] [--timeout SECONDS]   the applications installd lists, System and User: identifier, type, path, name\n"
         "  firmware list [--json]\n"
         "  mcp                      serve the operations to an agent over stdio (JSON-RPC)\n"
@@ -613,6 +651,10 @@ int main(int argc, char** argv)
             return command_install(arguments);
         if (command == "launch")
             return command_launch(arguments);
+        if (command == "quit-app")
+            return command_quit_app(arguments);
+        if (command == "delete-app")
+            return command_delete_app(arguments);
         if (command == "apps")
             return command_apps(arguments);
         if (command == "firmware") {
