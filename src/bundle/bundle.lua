@@ -117,6 +117,7 @@ function assemble(target)
         os.cp(path.join(libexec, name), path.join(helpers, name))
     end
     os.cp(path.join(guest:installdir(), "licenses", "LICENSE"), path.join(resources, "emulator-guest-LICENSE"))
+    os.cp(path.join(path.join(target:pkg("firmware-tools"):installdir(), "bin"), "revenant-firmware"), path.join(helpers, "revenant-firmware"))
 
     local resource_folder = path.join(project.target("RevenantEmulator"):targetdir(), "Resources")
     for _, name in ipairs({ "Assets.car", "AppIcon.icns" }) do

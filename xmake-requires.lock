@@ -107,6 +107,14 @@
             },
             version = "2026.09.16"
         },
+        ["toolchain@firmware-tools 2026.12.14#f56260b5"] = {
+            repo = {
+                branch = "main",
+                commit = "4045ece1f87b7dabdfc3a6611419f5e8c96b160e",
+                url = "https://github.com/revenant-ios/toolchain.git"
+            },
+            version = "2026.12.14"
+        },
         ["xmake-repo@libjpeg-turbo 3.1.4+1#f56260b5"] = {
             repo = {
                 branch = "master",

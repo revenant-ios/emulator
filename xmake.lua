@@ -62,6 +62,7 @@ add_requires("revenant@dynarmic 6.7.0", table.join(host, {alias = "dynarmic",
              configs = {test_emit_failure = has_config("emulator_dynarmic_test_emit_failure")}}))
 add_requires("revenant@boost 1.81.0", table.join(host, {alias = "boost"}))
 add_requires("revenant@openssl 4.0.2", {alias = "openssl"})
+add_requires("toolchain@firmware-tools 2026.12.14", {alias = "firmware-tools", host = true})
 add_requireconfs("**.m4", {version = "1.4.21", system = false})
 add_requires("xmake-repo@libplist 2.7.0", table.join(host, {alias = "libplist", system = false}))
 add_requires("xmake-repo@libpng v1.6.59", table.join(host, {alias = "libpng", system = false}))
