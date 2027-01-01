@@ -55,6 +55,7 @@ constexpr std::size_t maximum_request_bytes = 64U * 1024U;
 constexpr std::size_t maximum_backlog_bytes = 8U * 1024U * 1024U;
 constexpr std::size_t frame_backlog_bytes = 256U * 1024U;
 constexpr std::size_t recent_record_capacity = 512U;
+constexpr std::size_t recent_record_bytes = 4U * 1024U * 1024U;
 constexpr std::size_t maximum_child_line_bytes = 1024U * 1024U;
 constexpr int listen_backlog = 8;
 constexpr std::int64_t quit_grace_ms = 20000;
@@ -425,8 +426,11 @@ private:
     void broadcast_record(const std::string& text, std::optional<std::uint64_t> also)
     {
         recent_.push_back(text);
-        if (recent_.size() > recent_record_capacity)
+        recent_bytes_ += text.size();
+        while (recent_.size() > recent_record_capacity || recent_bytes_ > recent_record_bytes) {
+            recent_bytes_ -= recent_.front().size();
             recent_.pop_front();
+        }
         auto event = JsonValue::object();
         event["type"] = "record";
         event["text"] = text;
@@ -805,6 +809,7 @@ private:
     std::uint64_t next_client_id_ { 1 };
     std::deque<Pending> pending_;
     std::deque<std::string> recent_;
+    std::size_t recent_bytes_ { 0 };
     std::optional<Settle> settle_;
     std::uint64_t settle_count_ { 0 };
     bool springboard_started_ { false };
