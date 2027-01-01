@@ -126,6 +126,7 @@ struct Metadata {
     std::uint64_t data_allocation_size { };
     std::uint64_t resource_length { };
     std::uint64_t resource_allocation_size { };
+    std::uint32_t data_protection_class { };
     Timestamp creation_time;
     Timestamp modification_time;
     Timestamp change_time;
@@ -148,6 +149,7 @@ struct MetadataOverride {
     std::optional<std::array<std::byte, 32>> finder_info;
     std::optional<std::uint64_t> resource_length;
     std::optional<std::uint64_t> resource_allocation_size;
+    std::optional<std::uint32_t> data_protection_class;
 };
 
 struct VolumeMetadata {

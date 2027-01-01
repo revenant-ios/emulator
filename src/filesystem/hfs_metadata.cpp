@@ -966,6 +966,8 @@ void MetadataProvider::apply_override(
     if (override.resource_allocation_size) {
         metadata.resource_allocation_size = *override.resource_allocation_size;
     }
+    if (override.data_protection_class)
+        metadata.data_protection_class = *override.data_protection_class;
 }
 
 std::optional<std::vector<std::byte>> MetadataProvider::named_attribute(
