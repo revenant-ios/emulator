@@ -432,7 +432,15 @@ enum FirmwareImport {
             throw ClientError(message: "This firmware is already added.")
         }
         try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try fileManager.copyItem(at: folder, to: destination)
+        let staging = destination.deletingLastPathComponent()
+            .appendingPathComponent(".importing-\(name)-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try fileManager.copyItem(at: folder, to: staging)
+            try fileManager.moveItem(at: staging, to: destination)
+        } catch {
+            try? fileManager.removeItem(at: staging)
+            throw error
+        }
         return (device, release)
     }
 }
