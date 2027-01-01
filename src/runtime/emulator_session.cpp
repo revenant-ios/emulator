@@ -324,11 +324,9 @@ void EmulatorSession::run()
     const auto ticks_option = options.ticks;
     const auto bounded_execution = ticks_option.has_value();
     const auto guest_ids = std::make_shared<hfs::GuestIdTable>();
-    const auto device_time_policy =
-        bounded_execution ? DeviceTimePolicy::DeterministicExecution
-        : options.windowed || options.gdb_port.has_value()
-            ? DeviceTimePolicy::HostMappedInteractive
-            : DeviceTimePolicy::FastForwardIdle;
+    const auto device_time_policy = bounded_execution
+        ? DeviceTimePolicy::DeterministicExecution
+        : DeviceTimePolicy::HostMappedInteractive;
     const auto ticks = ticks_option ? *ticks_option
                                     : std::numeric_limits<std::uint64_t>::max();
     const bool disable_scheduler_preemption =
