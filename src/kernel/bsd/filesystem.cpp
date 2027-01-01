@@ -975,6 +975,91 @@ void CompatibilityKernel::dispatch_bsd_filesystem(
         bsd_success(cpu, 0);
         return;
     }
+    case darwin::syscall::exchange_data: {
+        constexpr std::uint32_t no_follow = 0x00000001U;
+        const auto first_path = memory_.read_c_string(registers[0]);
+        const auto second_path = memory_.read_c_string(registers[1]);
+        if (!first_path || !second_path) {
+            bsd_error(cpu, bsd_support::bad_address);
+            return;
+        }
+        const bool follow = (registers[2] & no_follow) == 0U;
+        const auto resolved = [&](const std::string& path) {
+            const auto host = resolve_guest_path(path, follow);
+            std::error_code error;
+            const auto target = follow
+                ? std::filesystem::weakly_canonical(host, error)
+                : host;
+            return error ? host : target;
+        };
+        const auto first = resolved(*first_path);
+        const auto second = resolved(*second_path);
+        const auto first_metadata = query_hfs_metadata(first, false);
+        const auto second_metadata = query_hfs_metadata(second, false);
+        if (!first_metadata || !second_metadata) {
+            bsd_error(cpu, darwin::error::no_entry);
+            return;
+        }
+        constexpr std::uint32_t regular_file = 1;
+        if (first_metadata->object_type != regular_file ||
+            second_metadata->object_type != regular_file ||
+            first_metadata->permanent_id == second_metadata->permanent_id) {
+            bsd_error(cpu, bsd_support::invalid_argument);
+            return;
+        }
+        const auto writable = [&](const hfs::Metadata& metadata) {
+            const auto permission =
+                process_.effective_uid == metadata.owner       ? 0200U
+                    : process_.effective_gid == metadata.group ? 0020U
+                                                               : 0002U;
+            return process_.effective_uid == 0U ||
+                   (metadata.mode & permission) != 0U;
+        };
+        if (!writable(*first_metadata) || !writable(*second_metadata)) {
+            bsd_error(cpu, darwin::error::permission_denied);
+            return;
+        }
+        std::error_code error;
+        {
+            const std::lock_guard filesystem_lock {
+                shared_state_->filesystem_mutex
+            };
+            hfs_metadata_.exchange_data(first, second, error);
+            if (!error) {
+                auto& first_override =
+                    shared_state_
+                        ->hfs_metadata_overrides[first_metadata->permanent_id];
+                auto& second_override =
+                    shared_state_
+                        ->hfs_metadata_overrides[second_metadata->permanent_id];
+                std::swap(first_override.modification_time,
+                    second_override.modification_time);
+                std::swap(first_override.resource_length,
+                    second_override.resource_length);
+                std::swap(first_override.resource_allocation_size,
+                    second_override.resource_allocation_size);
+            }
+        }
+        if (error) {
+            bsd_error(cpu, bsd_support::darwin_filesystem_error(error));
+            return;
+        }
+        shared_state_->guest_file_generation_registry->publish_rename(
+            first, second);
+        directory_entries_cache_.clear();
+        for (auto& [descriptor, open_path] : file_descriptors_) {
+            static_cast<void>(descriptor);
+            const auto normalized = open_path.lexically_normal();
+            if (normalized == first.lexically_normal())
+                open_path = second;
+            else if (normalized == second.lexically_normal())
+                open_path = first;
+        }
+        output_.write(
+            "[vfs] exchange " + *first_path + " <-> " + *second_path + "\n");
+        bsd_success(cpu, 0);
+        return;
+    }
     case 136: {
         const auto path = memory_.read_c_string(registers[0]);
         if (!path) {

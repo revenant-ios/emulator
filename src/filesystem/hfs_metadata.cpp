@@ -18,12 +18,15 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <set>
 #include <span>
 #include <string_view>
 #include <system_error>
 #include <utility>
 
+#include <fcntl.h>
+#include <stdio.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
 
@@ -84,6 +87,18 @@ namespace {
         std::memcpy(buffer, prefixed.data(), prefixed.size());
         return static_cast<ssize_t>(prefixed.size());
     }
+
+    bool host_setxattr(const char* path, const char* name,
+        const std::vector<std::byte>& value)
+    {
+        return ::setxattr(path, name + 5, value.data(), value.size(), 0,
+                   XATTR_NOFOLLOW) == 0;
+    }
+
+    bool host_removexattr(const char* path, const char* name)
+    {
+        return ::removexattr(path, name + 5, XATTR_NOFOLLOW) == 0;
+    }
 #else
     ssize_t host_getxattr(const char* path, const char* name, void* value,
         std::size_t size, bool follow)
@@ -97,6 +112,17 @@ namespace {
     {
         return follow ? ::listxattr(path, buffer, size)
                       : ::llistxattr(path, buffer, size);
+    }
+
+    bool host_setxattr(const char* path, const char* name,
+        const std::vector<std::byte>& value)
+    {
+        return ::lsetxattr(path, name, value.data(), value.size(), 0) == 0;
+    }
+
+    bool host_removexattr(const char* path, const char* name)
+    {
+        return ::lremovexattr(path, name) == 0;
     }
 #endif
 
@@ -114,6 +140,86 @@ namespace {
             return std::nullopt;
         }
         return result;
+    }
+
+    using HostAttributes = std::map<std::string, std::vector<std::byte>>;
+
+    constexpr std::string_view host_resource_fork {
+        "user.com.apple.ResourceFork"
+    };
+    constexpr std::string_view host_provenance { "user.com.apple.provenance" };
+
+    HostAttributes host_catalog_attributes(const std::filesystem::path& path)
+    {
+        HostAttributes result;
+        const auto size = host_listxattr(path.c_str(), nullptr, 0, false);
+        if (size <= 0)
+            return result;
+        std::vector<char> names(static_cast<std::size_t>(size));
+        const auto received =
+            host_listxattr(path.c_str(), names.data(), names.size(), false);
+        for (std::size_t cursor = 0; received > 0 &&
+             cursor < static_cast<std::size_t>(received);) {
+            const std::string name { names.data() + cursor };
+            cursor += name.size() + 1U;
+            if (!name.starts_with("user.") || name == host_resource_fork ||
+                name == host_provenance) {
+                continue;
+            }
+            if (auto value = read_host_xattr(path, name, false))
+                result.emplace(name, std::move(*value));
+        }
+        return result;
+    }
+
+    void replace_host_catalog_attributes(const std::filesystem::path& path,
+        const HostAttributes& present, const HostAttributes& wanted,
+        std::error_code& error)
+    {
+        for (const auto& [name, value] : present) {
+            static_cast<void>(value);
+            if (!wanted.contains(name) &&
+                !host_removexattr(path.c_str(), name.c_str())) {
+                error.assign(errno, std::generic_category());
+            }
+        }
+        for (const auto& [name, value] : wanted) {
+            const auto held = present.find(name);
+            if ((held == present.end() || held->second != value) &&
+                !host_setxattr(path.c_str(), name.c_str(), value)) {
+                error.assign(errno, std::generic_category());
+            }
+        }
+    }
+
+    bool exchange_host_names(const std::filesystem::path& first,
+        const std::filesystem::path& second, std::error_code& error)
+    {
+#if defined(__APPLE__)
+        const auto result =
+            ::renamex_np(first.c_str(), second.c_str(), RENAME_SWAP);
+#else
+        const auto result = ::renameat2(AT_FDCWD, first.c_str(), AT_FDCWD,
+            second.c_str(), RENAME_EXCHANGE);
+#endif
+        if (result == 0)
+            return true;
+        error.assign(errno, std::generic_category());
+        return false;
+    }
+
+    void exchange_resource_sidecars(const std::filesystem::path& first,
+        const std::filesystem::path& second, std::error_code& error)
+    {
+        std::error_code status;
+        const auto first_exists = std::filesystem::exists(first, status);
+        const auto second_exists = std::filesystem::exists(second, status);
+        if (first_exists && second_exists)
+            exchange_host_names(first, second, error);
+        else if (first_exists)
+            std::filesystem::rename(first, second, error);
+        else if (second_exists)
+            std::filesystem::rename(second, first, error);
     }
 
     std::uint32_t fnv_catalog_id(std::span<const std::byte> bytes)
@@ -365,6 +471,23 @@ void GuestIdTable::forget(const Identity& identity)
     ids_.erase(known);
 }
 
+void GuestIdTable::exchange(const Identity& first, const Identity& second)
+{
+    std::lock_guard lock { mutex_ };
+    auto first_entry = ids_.extract(first);
+    auto second_entry = ids_.extract(second);
+    if (first_entry) {
+        owners_.insert_or_assign(first_entry.mapped(), second);
+        first_entry.key() = second;
+        ids_.insert(std::move(first_entry));
+    }
+    if (second_entry) {
+        owners_.insert_or_assign(second_entry.mapped(), first);
+        second_entry.key() = first;
+        ids_.insert(std::move(second_entry));
+    }
+}
+
 std::size_t GuestIdTable::collisions() const
 {
     std::lock_guard lock { mutex_ };
@@ -415,6 +538,41 @@ bool MetadataProvider::remove_name(
 void MetadataProvider::forget(const GuestIdTable::Identity& identity) const
 {
     guest_ids_->forget(identity);
+}
+
+void MetadataProvider::exchange_data(const std::filesystem::path& first,
+    const std::filesystem::path& second, std::error_code& error) const
+{
+    error.clear();
+    struct stat first_status { };
+    struct stat second_status { };
+    if (::lstat(first.c_str(), &first_status) != 0 ||
+        ::lstat(second.c_str(), &second_status) != 0) {
+        error.assign(errno, std::generic_category());
+        return;
+    }
+    const auto first_attributes = host_catalog_attributes(first);
+    const auto second_attributes = host_catalog_attributes(second);
+    if (!exchange_host_names(first, second, error))
+        return;
+    exchange_resource_sidecars(
+        resource_sidecar(first), resource_sidecar(second), error);
+    replace_host_catalog_attributes(
+        first, second_attributes, first_attributes, error);
+    replace_host_catalog_attributes(
+        second, first_attributes, second_attributes, error);
+    if (::chmod(first.c_str(), first_status.st_mode & 07777U) != 0 ||
+        ::chmod(second.c_str(), second_status.st_mode & 07777U) != 0) {
+        error.assign(errno, std::generic_category());
+    }
+    const auto identity = [](const struct stat& status) {
+        return GuestIdTable::Identity {
+            static_cast<std::uint64_t>(status.st_dev),
+            static_cast<std::uint64_t>(status.st_ino)
+        };
+    };
+    guest_ids_->exchange(identity(first_status), identity(second_status));
+    invalidate_xattrs();
 }
 
 std::uint64_t XattrCache::epoch() const

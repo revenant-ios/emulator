@@ -181,6 +181,7 @@ public:
     [[nodiscard]] std::uint32_t id_for(
         const Identity& identity, std::string_view guest_path);
     void forget(const Identity& identity);
+    void exchange(const Identity& first, const Identity& second);
     [[nodiscard]] std::size_t collisions() const;
 
 private:
@@ -221,6 +222,8 @@ public:
     bool remove_name(
         const std::filesystem::path& path, std::error_code& error) const;
     void forget(const GuestIdTable::Identity& identity) const;
+    void exchange_data(const std::filesystem::path& first,
+        const std::filesystem::path& second, std::error_code& error) const;
     void invalidate_xattrs() const;
 
     [[nodiscard]] std::optional<Metadata> query(
