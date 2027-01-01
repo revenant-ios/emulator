@@ -21,11 +21,8 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
     private let restartButton = NSButton(title: "Restart", target: nil, action: nil)
     var onRestart: ((SessionInfo) -> Void)?
     private let control = DispatchQueue(label: "revenant.live-session.control")
-    private let toolbarSource = ToolbarSource(buttons: [
-        ToolbarButton(identifier: "home", label: "Home", symbol: "house.fill", action: #selector(LiveSessionController.home(_:))),
-        ToolbarButton(identifier: "lock", label: "Lock", symbol: "lock.fill", action: #selector(LiveSessionController.lock(_:))),
-        ToolbarButton(identifier: "screenshot", label: "Screenshot", symbol: "camera.fill", action: #selector(LiveSessionController.saveScreenshot(_:))),
-    ])
+    private let caption = NSTextField(labelWithString: "")
+    private let captionHeight: CGFloat = 34
     private var connection: Int?
     private var screenSize = CGSize.zero
     private var reader: Thread?
@@ -42,6 +39,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         window.title = session.displayName
+        window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
@@ -62,28 +60,31 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         frameView.translatesAutoresizingMaskIntoConstraints = false
         endedOverlay.translatesAutoresizingMaskIntoConstraints = false
 
+        caption.stringValue = SessionItem.captionText(session)
+        caption.alignment = .center
+        caption.textColor = .secondaryLabelColor
+        caption.lineBreakMode = .byTruncatingTail
+        caption.translatesAutoresizingMaskIntoConstraints = false
+
         let content = NSView()
         content.addSubview(frameView)
         content.addSubview(endedOverlay)
+        content.addSubview(caption)
         NSLayoutConstraint.activate([
             frameView.topAnchor.constraint(equalTo: content.topAnchor),
             frameView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             frameView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            frameView.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            frameView.bottomAnchor.constraint(equalTo: caption.topAnchor),
+            caption.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            caption.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            caption.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -8),
+            caption.heightAnchor.constraint(equalToConstant: captionHeight - 8),
             endedOverlay.topAnchor.constraint(equalTo: content.topAnchor),
             endedOverlay.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             endedOverlay.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            endedOverlay.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            endedOverlay.bottomAnchor.constraint(equalTo: caption.topAnchor),
         ])
         window.contentView = content
-
-        toolbarSource.target = self
-        let toolbar = NSToolbar(identifier: "live-session")
-        toolbar.delegate = toolbarSource
-        toolbar.allowsUserCustomization = false
-        toolbar.displayMode = .iconOnly
-        window.toolbar = toolbar
-        toolbarSource.setAllEnabled(false)
 
         connect()
     }
@@ -119,7 +120,6 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
             return
         }
         self.connection = connection
-        toolbarSource.setAllEnabled(true)
         let thread = Thread { [weak self] in
             LiveSessionController.pump(connection) { event in
                 DispatchQueue.main.async {
@@ -181,12 +181,22 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
     private func fitWindow(to size: CGSize) {
         guard let window, size.width > 0, size.height > 0, size != screenSize else { return }
         screenSize = size
-        window.contentAspectRatio = size
-        window.contentMinSize = NSSize(width: 240, height: (240 * size.height / size.width).rounded(.up))
+        window.contentMinSize = NSSize(width: 240, height: (240 * size.height / size.width).rounded(.up) + captionHeight)
         let top = window.frame.maxY
         let width = window.contentRect(forFrameRect: window.frame).width
-        window.setContentSize(NSSize(width: width, height: (width * size.height / size.width).rounded()))
+        window.setContentSize(NSSize(width: width, height: contentHeight(forWidth: width)))
         window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: top))
+    }
+
+    private func contentHeight(forWidth width: CGFloat) -> CGFloat {
+        (width * screenSize.height / screenSize.width).rounded() + captionHeight
+    }
+
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        guard screenSize.width > 0 else { return frameSize }
+        let content = sender.contentRect(forFrameRect: NSRect(origin: .zero, size: frameSize))
+        let chrome = frameSize.height - content.height
+        return NSSize(width: frameSize.width, height: chrome + contentHeight(forWidth: content.width))
     }
 
     private func end(_ reason: Error?) {
@@ -202,7 +212,6 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
             self.connection = nil
             closeConnection(connection)
         }
-        toolbarSource.setAllEnabled(false)
     }
 
     private func showEnded() {
