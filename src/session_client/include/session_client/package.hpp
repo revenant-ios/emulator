@@ -51,5 +51,6 @@ struct ApplicationInfo {
 [[nodiscard]] std::string plist_value(const std::filesystem::path& plist, std::string_view key);
 [[nodiscard]] ApplicationInfo application_info(const std::filesystem::path& bundle);
 [[nodiscard]] PackageInfo inspect_package(const std::filesystem::path& package);
+[[nodiscard]] std::string encrypted_app_refusal(std::string_view name);
 
 }

@@ -193,8 +193,11 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
         object["bundle_identifier"] = info.bundle_identifier;
         object["display_name"] = info.display_name;
         object["version"] = info.version;
-        if (info.encrypted)
+        if (info.encrypted) {
             object["encrypted"] = *info.encrypted;
+            if (*info.encrypted)
+                object["refusal"] = emulator::client::encrypted_app_refusal(info.display_name);
+        }
         return object;
     }
     if (function == "install") {

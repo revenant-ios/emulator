@@ -987,8 +987,7 @@ namespace {
             signed_all = signed_all && slice.signed_code;
         }
         if (encrypted) {
-            throw RefusedError { name + " is an App Store app: its executable is encrypted with FairPlay, and it cannot run "
-                "on the emulator. Use a decrypted copy of the app." };
+            throw RefusedError { encrypted_app_refusal(name) };
         }
         if (!armv7) {
             throw RefusedError { name + " has no ARMv6 or ARMv7 executable, and this device is an ARMv7 iPhone, so it is refused." };

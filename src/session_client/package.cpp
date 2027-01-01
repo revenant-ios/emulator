@@ -229,4 +229,9 @@ PackageInfo inspect_package(const std::filesystem::path& package)
     return info;
 }
 
+std::string encrypted_app_refusal(std::string_view name)
+{
+    return std::string { name } + " is an App Store app: its executable is encrypted with FairPlay, and it cannot run on the emulator. Use a decrypted copy of the app.";
+}
+
 }
