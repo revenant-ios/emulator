@@ -344,10 +344,14 @@ final class ReleaseRow: NSView {
         mark.image = NSImage(systemSymbolName: presentation.symbol, accessibilityDescription: presentation.text)
         mark.toolTip = presentation.text + (row.item.build.isEmpty ? "" : ", build \(row.item.build)")
             + (row.item.startable ? "" : ", the emulator cannot start this device")
-        switch row.size {
-        case .unknown, .calculating: size.stringValue = ""
-        case .bytes(let bytes): size.stringValue = Format.size(bytes)
-        case .failed(let message): size.stringValue = message
+        if row.item.startable {
+            switch row.size {
+            case .unknown, .calculating: size.stringValue = ""
+            case .bytes(let bytes): size.stringValue = Format.size(bytes)
+            case .failed(let message): size.stringValue = message
+            }
+        } else {
+            size.stringValue = "Not supported yet"
         }
         setAccessibilityElement(true)
         setAccessibilityLabel("iOS \(row.item.release), \(presentation.text), \(size.stringValue)"
