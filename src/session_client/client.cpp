@@ -1326,6 +1326,7 @@ namespace {
 InstallResult install_package(const SessionRecord& session, const std::filesystem::path& package,
     std::chrono::milliseconds timeout)
 {
+    check_control_text("package path", package.string());
     InstallResult result;
     result.package = inspect_package(package);
     if (result.package.kind == PackageKind::Unknown)
@@ -1365,6 +1366,7 @@ InstallResult install_package(const SessionRecord& session, const std::filesyste
 GuestAnswer launch_application(const SessionRecord& session, std::string_view bundle_identifier,
     std::chrono::milliseconds timeout)
 {
+    check_control_text("bundle identifier", bundle_identifier);
     return ask_guest(session, "kind=launch\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
 }
 

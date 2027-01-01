@@ -4,6 +4,7 @@
 
 #include "session_client/client.hpp"
 
+#include <chrono>
 #include <cstdio>
 #include <string>
 
@@ -42,6 +43,21 @@ int main()
     CHECK(refused("tab\there"));
     CHECK(refused(std::string { "nul\0inside", 10 }));
     CHECK(refused("delete\x7f"));
+    emulator::protocol::SessionRecord session;
+    bool launch_refused = false;
+    try {
+        static_cast<void>(emulator::client::launch_application(session, "org.example\nkind=apps", std::chrono::seconds { 1 }));
+    } catch (const emulator::client::ClientError&) {
+        launch_refused = true;
+    }
+    CHECK(launch_refused);
+    bool install_refused = false;
+    try {
+        static_cast<void>(emulator::client::install_package(session, "/example/pkg\nkind=deb.ipa", std::chrono::seconds { 1 }));
+    } catch (const emulator::client::ClientError&) {
+        install_refused = true;
+    }
+    CHECK(install_refused);
     if (failures == 0)
         std::printf("CLIENT_TEXT_TEST passed\n");
     return failures == 0 ? 0 : 1;
