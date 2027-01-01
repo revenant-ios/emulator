@@ -597,6 +597,15 @@ JsonValue execute(Connection& connection, std::string_view operation, const Json
     return reply;
 }
 
+void unlock_after_boot(const SessionRecord& record, std::chrono::milliseconds timeout)
+{
+    auto connection = Connection::open(record.socket, std::min(timeout, std::chrono::milliseconds { 5000 }));
+    auto settle = JsonValue::object();
+    settle["timeout_ms"] = static_cast<std::int64_t>(timeout.count());
+    execute(*connection, "settle", settle, timeout);
+    execute(*connection, "unlock", JsonValue::object(), timeout);
+}
+
 std::optional<SessionRecord> find_session(const std::filesystem::path& folder, std::string_view selector)
 {
     const auto sessions = protocol::list_sessions(folder);

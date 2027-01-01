@@ -165,8 +165,11 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
         if (options.device.empty() || options.firmware_rootfs.empty())
             throw std::invalid_argument { "launch needs device and rootfs" };
         const auto launched = emulator::client::launch_session(options);
-        const auto record = emulator::client::wait_for_announcement(sessions, launched.pid,
-            milliseconds_argument(arguments, "timeout_ms", 120000));
+        const auto timeout = milliseconds_argument(arguments, "timeout_ms", 120000);
+        const auto record = emulator::client::wait_for_announcement(sessions, launched.pid, timeout);
+        const auto* unlock = arguments.find("unlock");
+        if (!unlock || unlock->as_bool().value_or(true))
+            emulator::client::unlock_after_boot(record, timeout);
         auto object = emulator::protocol::session_record_to_json(record);
         object["run_folder"] = launched.run_folder.string();
         return object;
