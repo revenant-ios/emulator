@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func acquireInstanceLock(_ defaults: Defaults) throws -> Bool {
         let folder = URL(fileURLWithPath: defaults.applicationFirmwareFolder).deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let descriptor = open(folder.appendingPathComponent("instance.lock").path, O_CREAT | O_RDWR, 0o600)
+        let descriptor = open(folder.appendingPathComponent("instance.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else {
             throw ClientError(message: "The app could not open its instance lock.")
         }
