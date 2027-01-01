@@ -53,13 +53,15 @@ void one_guest_second_takes_the_scale_in_every_clock_path()
 void guest_time_advances_at_one_over_the_scale()
 {
     for (const double scale : { 1.0, 10.0 }) {
+        const auto begin = Clock::now();
         const emulator::RealtimePacer pacer { 0, scale };
         std::this_thread::sleep_for(std::chrono::milliseconds { 200 });
         const auto allowed = static_cast<std::int64_t>(
             pacer.allowed_device_monotonic_time());
-        const auto expected = static_cast<std::int64_t>(200'000'000.0 / scale);
-        expect(near(allowed, expected),
-            "after 200 host ms the allowed guest time is 200 ms over the scale at scale " +
+        const auto elapsed = std::chrono::duration_cast<Nanoseconds>(Clock::now() - begin).count();
+        const auto expected = static_cast<std::int64_t>(static_cast<double>(elapsed) / scale);
+        expect(allowed >= expected - 5'000'000 && allowed <= expected + 5'000'000,
+            "the allowed guest time is the host time since the anchor over the scale, whatever the sleep took, at scale " +
                 std::to_string(scale));
     }
 }
