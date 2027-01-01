@@ -54,5 +54,7 @@ struct ApplicationInfo {
 [[nodiscard]] std::string encrypted_app_refusal(std::string_view name);
 void refuse_unsafe_tree(const std::filesystem::path& folder);
 void check_deb_data_archive(const std::filesystem::path& archive);
+std::optional<std::filesystem::path> resolve_guest_path(const std::filesystem::path& root, const std::string& folder,
+    const std::string& guest);
 
 }

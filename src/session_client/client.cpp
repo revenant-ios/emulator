@@ -1080,6 +1080,17 @@ namespace {
         return joined;
     }
 
+    std::optional<std::filesystem::path> guest_path_under(const std::filesystem::path& root, const std::string& folder,
+        const std::string& guest)
+    {
+        if (!guest.starts_with("/"))
+            return std::nullopt;
+        const auto normalized = normalized_inside("", guest.substr(1));
+        if (!normalized || !normalized->starts_with(folder + "/"))
+            return std::nullopt;
+        return root / *normalized;
+    }
+
     void refuse_unsafe_deb_data(const std::filesystem::path& archive)
     {
         constexpr std::uintmax_t maximum_bytes = 2ULL * 1024 * 1024 * 1024;
@@ -1368,10 +1379,12 @@ std::vector<InstalledApplication> installed_applications(const SessionRecord& se
     }
     if (output.empty())
         throw ClientError { "the guest named no list of the " + type + " applications" };
-    const auto file = rootfs_of(session) / output.substr(1);
-    const auto text = read_file_text(file);
+    const auto file = guest_path_under(rootfs_of(session), std::string { guest_install_folder }, output);
+    if (!file)
+        throw ClientError { "the guest named " + output + " for its list, which is outside the install folder" };
+    const auto text = read_file_text(*file);
     std::error_code ignored;
-    std::filesystem::remove(file, ignored);
+    std::filesystem::remove(*file, ignored);
     std::vector<InstalledApplication> applications;
     for (const auto& line : split_on(text, "\n")) {
         const auto columns = split_on(line, "\t");
@@ -1611,6 +1624,12 @@ std::filesystem::path bundled_installer_program()
 void check_deb_data_archive(const std::filesystem::path& archive)
 {
     refuse_unsafe_deb_data(archive);
+}
+
+std::optional<std::filesystem::path> resolve_guest_path(const std::filesystem::path& root, const std::string& folder,
+    const std::string& guest)
+{
+    return guest_path_under(root, folder, guest);
 }
 
 }

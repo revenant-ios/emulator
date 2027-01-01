@@ -140,6 +140,14 @@ int main(int argc, char** argv)
     std::ofstream { tree / "usr" / "big" } << "x";
     std::filesystem::resize_file(tree / "usr" / "big", 3ULL * 1024 * 1024 * 1024);
     CHECK(tree_refused(tree));
+    using emulator::client::resolve_guest_path;
+    const std::string folder = "private/var/revenant/install";
+    const auto inside = resolve_guest_path(root, folder, "/private/var/revenant/install/apps.txt");
+    CHECK(inside && *inside == root / "private/var/revenant/install/apps.txt");
+    CHECK(!resolve_guest_path(root, folder, "/private/var/revenant/install/../../../../etc/passwd"));
+    CHECK(!resolve_guest_path(root, folder, "/private/etc/passwd"));
+    CHECK(!resolve_guest_path(root, folder, "private/var/revenant/install/apps.txt"));
+    CHECK(!resolve_guest_path(root, folder, "/private/var/revenant/installed/apps.txt"));
     if (failures == 0)
         std::printf("DEB_ARCHIVE_TEST passed\n");
     return failures == 0 ? 0 : 1;
