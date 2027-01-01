@@ -13,20 +13,25 @@ enum PackageDrop {
 
     static func handle(_ urls: [URL], into session: SessionInfo, in window: NSWindow?) {
         guard let url = urls.first else { return }
-        if let message = refusal(for: url) {
-            let alert = NSAlert()
-            alert.messageText = message
-            alert.addButton(withTitle: "OK")
-            if let window {
-                alert.beginSheetModal(for: window) { _ in }
-            } else {
-                alert.runModal()
-            }
-            return
-        }
-        install(url, into: session) { result in
-            if case .failure(let error) = result {
-                Problem.present(error, in: window)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let message = refusal(for: url)
+            DispatchQueue.main.async {
+                if let message {
+                    let alert = NSAlert()
+                    alert.messageText = message
+                    alert.addButton(withTitle: "OK")
+                    if let window {
+                        alert.beginSheetModal(for: window) { _ in }
+                    } else {
+                        alert.runModal()
+                    }
+                    return
+                }
+                install(url, into: session) { result in
+                    if case .failure(let error) = result {
+                        Problem.present(error, in: window)
+                    }
+                }
             }
         }
     }
