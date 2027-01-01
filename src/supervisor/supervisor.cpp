@@ -227,8 +227,12 @@ public:
             queue(client, bye_message());
             flush_client(client);
         }
-        std::error_code ignored;
-        std::filesystem::remove_all(options_.run_folder, ignored);
+        if (exit_status_ == 0) {
+            std::error_code ignored;
+            std::filesystem::remove_all(options_.run_folder, ignored);
+        } else {
+            log_line("[session] the emulator did not exit cleanly; the run folder is kept");
+        }
         return exit_status_;
     }
 
