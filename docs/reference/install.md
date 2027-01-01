@@ -51,7 +51,9 @@ A session's copy of the root is prepared when it starts, as the toolchain's emul
 - Setup.app is skipped. The host reads the firmware's `SetupVersion` from the Setup binary (the code of Setup stores it with
   `setObject:forKey:`) and writes the setup records. A firmware without one stored value leaves Setup.app to run, as on a
   device. `--setup-version N` overrides the reading.
-- Auto-Lock is set to Never (`autoLockTime` -1 in `com.apple.springboard`), so a session under automation does not lock itself.
+- Auto-Lock is set to Never in every session's copy: `autoLockTime` is -1 in `com.apple.springboard.plist`, the value the
+  Settings pane writes for Never. The firmware's own files are not changed, and the Lock button still locks the session.
+  Auto-Lock does not stop the display from sleeping on its own; that is a separate cause.
 - `--boot-args` is passed only when given. An ad-hoc signed application runs in the emulator without
   `cs_enforcement_disable=1`: the kernel accepts it, and the install path needs no boot argument either. installd refuses
   an ad-hoc application when it installs one itself, which is why the host copies the application and the guest does the rest.
