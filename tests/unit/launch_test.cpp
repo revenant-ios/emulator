@@ -5,6 +5,7 @@
 #include "session_client/client.hpp"
 
 #include <signal.h>
+#include <sys/stat.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -89,6 +90,10 @@ int main(int argc, char** argv)
     {
         const auto launched = emulator::client::launch_session(options_for(root, quick));
         CHECK(launched.pid > 0);
+        struct stat folder { };
+        CHECK(::stat(launched.run_folder.c_str(), &folder) == 0 && (folder.st_mode & 0777) == 0700);
+        struct stat log { };
+        CHECK(::stat(launched.log_file.c_str(), &log) == 0 && (log.st_mode & 0777) == 0600);
         std::this_thread::sleep_for(std::chrono::milliseconds { 500 });
         CHECK(emulator::client::reap_spawned_supervisors() == 1);
         CHECK(emulator::client::reap_spawned_supervisors() == 0);
@@ -139,6 +144,9 @@ int main(int argc, char** argv)
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) != 0);
     if (done != supervised)
         ::kill(supervised, SIGKILL);
+    struct stat session_log { };
+    CHECK(::stat((supervisor_folder / "run" / "session.log").c_str(), &session_log) == 0 &&
+        (session_log.st_mode & 0777) == 0600);
     std::error_code ignored;
     std::filesystem::remove_all(supervisor_folder, ignored);
 

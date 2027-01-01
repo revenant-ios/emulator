@@ -816,6 +816,7 @@ private:
 
 int main(int argc, char** argv)
 {
+    umask(077);
     signal(SIGPIPE, SIG_IGN);
     signal(SIGTERM, on_terminate);
     signal(SIGINT, on_terminate);
