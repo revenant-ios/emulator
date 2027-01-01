@@ -1637,4 +1637,33 @@ std::optional<std::filesystem::path> resolve_guest_path(const std::filesystem::p
     return guest_path_under(root, folder, guest);
 }
 
+std::vector<std::uint8_t> capture_screenshot(Connection& connection, const std::filesystem::path& folder,
+    std::chrono::milliseconds timeout)
+{
+    std::filesystem::create_directories(folder);
+    const auto path = folder / ("shot-" + random_token() + ".png");
+    JsonValue arguments = JsonValue::object();
+    arguments["path"] = path.string();
+    std::error_code ignored;
+    const auto reply = execute(connection, "screenshot", arguments, timeout);
+    const auto* ok = reply.find("ok");
+    if (!ok || ok->as_bool() != true) {
+        std::filesystem::remove(path, ignored);
+        throw ClientError { "the session did not write a screenshot" };
+    }
+    std::error_code status_error;
+    const auto regular = std::filesystem::is_regular_file(path, status_error);
+    const auto size = regular ? std::filesystem::file_size(path, status_error) : 0;
+    constexpr std::uintmax_t maximum_screenshot_bytes = 32ULL * 1024 * 1024;
+    if (status_error || !regular || size == 0 || size > maximum_screenshot_bytes) {
+        std::filesystem::remove(path, ignored);
+        throw ClientError { "the screenshot is not a regular file of up to 32 MiB" };
+    }
+    std::ifstream input { path, std::ios::binary };
+    std::vector<std::uint8_t> bytes { std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> { } };
+    input.close();
+    std::filesystem::remove(path, ignored);
+    return bytes;
+}
+
 }

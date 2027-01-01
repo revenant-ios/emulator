@@ -97,6 +97,8 @@ struct LaunchResult {
 [[nodiscard]] LaunchResult launch_session(const LaunchOptions& options);
 std::size_t reap_spawned_supervisors();
 void check_control_text(std::string_view name, std::string_view text);
+std::vector<std::uint8_t> capture_screenshot(Connection& connection, const std::filesystem::path& folder,
+    std::chrono::milliseconds timeout);
 
 struct StartedSession {
     SessionRecord record;

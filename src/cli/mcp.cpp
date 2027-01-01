@@ -191,30 +191,7 @@ JsonValue call_operation(const std::string& name, const JsonValue& arguments)
     auto connection = Connection::open(record->socket, std::chrono::seconds { 10 });
     if (name == "screenshot") {
         const auto folder = emulator::protocol::default_runs_folder().parent_path() / "screenshots";
-        std::filesystem::create_directories(folder);
-        const auto path = folder / ("mcp-" + std::to_string(::getpid()) + "-" + std::to_string(std::time(nullptr)) + ".png");
-        auto request = arguments;
-        request["path"] = path.string();
-        const auto reply = emulator::client::execute(*connection, name, request, std::chrono::seconds { 60 });
-        const auto* ok = reply.find("ok");
-        if (!ok || ok->as_bool() != true) {
-            std::error_code ignored;
-            std::filesystem::remove(path, ignored);
-            throw ClientError { "the session did not write a screenshot" };
-        }
-        std::error_code status_error;
-        const auto size = std::filesystem::is_regular_file(path, status_error) ? std::filesystem::file_size(path, status_error) : 0;
-        constexpr std::uintmax_t maximum_screenshot_bytes = 32 * 1024 * 1024;
-        if (status_error || size == 0 || size > maximum_screenshot_bytes) {
-            std::error_code ignored;
-            std::filesystem::remove(path, ignored);
-            throw ClientError { "the screenshot is not a regular file of up to 32 MiB" };
-        }
-        std::ifstream input { path, std::ios::binary };
-        std::vector<std::uint8_t> bytes { std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> { } };
-        input.close();
-        std::error_code ignored;
-        std::filesystem::remove(path, ignored);
+        const auto bytes = emulator::client::capture_screenshot(*connection, folder, std::chrono::seconds { 60 });
         auto content = JsonValue::array();
         auto image = JsonValue::object();
         image["type"] = "image";
