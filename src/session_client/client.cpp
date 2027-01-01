@@ -726,6 +726,41 @@ LaunchResult launch_session(const LaunchOptions& options)
     return result;
 }
 
+namespace {
+
+    void terminate_launched(pid_t pid)
+    {
+        if (pid <= 0)
+            return;
+        ::kill(pid, SIGTERM);
+        const auto deadline = Clock::now() + std::chrono::seconds { 15 };
+        int status = 0;
+        while (Clock::now() < deadline) {
+            const auto reaped = ::waitpid(pid, &status, WNOHANG);
+            if (reaped == pid || (reaped < 0 && errno != EINTR))
+                return;
+            ::usleep(20'000);
+        }
+        ::kill(pid, SIGKILL);
+        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+    }
+
+}
+
+StartedSession start_session(const LaunchOptions& options, std::chrono::milliseconds timeout, bool unlock)
+{
+    const auto launched = launch_session(options);
+    try {
+        auto record = wait_for_announcement(options.sessions_folder, launched.pid, timeout);
+        if (unlock)
+            unlock_after_boot(record, timeout);
+        return StartedSession { std::move(record), launched.run_folder };
+    } catch (...) {
+        terminate_launched(launched.pid);
+        throw;
+    }
+}
+
 EmulatorDialect dialect_from_name(std::string_view name)
 {
     if (name == "revenant")

@@ -245,13 +245,11 @@ int command_start(const Arguments& arguments)
     options.network = arguments.option("--network").value_or(settings.network);
     options.graphics = arguments.option("--graphics").value_or(settings.graphics);
     const auto timeout = timeout_of(arguments, 120);
-    const auto launched = emulator::client::launch_session(options);
-    const auto record = emulator::client::wait_for_announcement(sessions_folder, launched.pid, timeout);
-    if (!arguments.flag("--keep-locked"))
-        emulator::client::unlock_after_boot(record, timeout);
+    const auto started = emulator::client::start_session(options, timeout, !arguments.flag("--keep-locked"));
+    const auto& record = started.record;
     if (arguments.flag("--json")) {
         auto result = emulator::protocol::session_record_to_json(record);
-        result["run_folder"] = launched.run_folder.string();
+        result["run_folder"] = started.run_folder.string();
         print_json(result);
     } else {
         std::cout << record.id << '\n';
