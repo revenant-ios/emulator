@@ -3,7 +3,6 @@
 -- file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import("core.project.project")
-import("core.project.config")
 
 local bundle_identifier = "org.revenant.emulator"
 local minimum_system = "13.0"
@@ -81,10 +80,7 @@ local function check_portable(folder)
 end
 
 function assemble(target)
-    local emulator_program = config.get("bundle_emulator")
-    if not emulator_program or not os.isfile(emulator_program) then
-        raise("set --bundle_emulator=PATH to the emulator program to bundle (for example: xmake f -P . --bundle_emulator=PATH)")
-    end
+    local emulator_program = path.join(project.target("emulator"):targetdir(), "emulator")
     local build_folder = project.target("revenant-emulator"):targetdir()
     local application = path.join(build_folder, "RevenantEmulator.app")
     local contents = path.join(application, "Contents")
