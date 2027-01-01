@@ -197,6 +197,21 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
         }
         return object;
     }
+    if (function == "launch-app" || function == "quit-app" || function == "delete-app") {
+        const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+            text_argument(arguments, "session"));
+        if (!record)
+            throw std::invalid_argument { "no session matches" };
+        const auto identifier = text_argument(arguments, "identifier");
+        const auto timeout = milliseconds_argument(arguments, "timeout_ms", 120000);
+        const auto answer = function == "launch-app" ? emulator::client::launch_application(*record, identifier, timeout)
+            : function == "quit-app" ? emulator::client::quit_application(*record, identifier, timeout)
+            : emulator::client::delete_application(*record, identifier, timeout);
+        auto object = JsonValue::object();
+        object["ok"] = answer.ok;
+        object["error"] = answer.error;
+        return object;
+    }
     if (function == "install") {
         const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
             text_argument(arguments, "session"));
