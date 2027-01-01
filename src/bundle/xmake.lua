@@ -5,6 +5,7 @@
 target("RevenantEmulator.app")
     set_kind("phony")
     add_deps("emulator", "RevenantEmulator", "revenant-session", "revenant-emulator")
+    add_packages("emulator-guest-release")
     on_build(function (target)
         import("bundle")
         bundle.assemble(target)

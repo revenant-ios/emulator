@@ -111,6 +111,13 @@ function assemble(target)
     relocate(path.join(helpers, "revenant-emulator"), searched, helpers)
     relocate(path.join(macos, "RevenantEmulator"), searched, helpers)
 
+    local guest = target:pkg("emulator-guest-release")
+    local libexec = path.join(guest:installdir(), "private", "var", "revenant", "libexec")
+    for _, name in ipairs({ "revenant-installer", "revenant-sblaunch", "revenant-runner", "revenant-shot" }) do
+        os.cp(path.join(libexec, name), path.join(helpers, name))
+    end
+    os.cp(path.join(guest:installdir(), "licenses", "LICENSE"), path.join(resources, "emulator-guest-LICENSE"))
+
     local resource_folder = path.join(project.target("RevenantEmulator"):targetdir(), "Resources")
     for _, name in ipairs({ "Assets.car", "AppIcon.icns" }) do
         local source = path.join(resource_folder, name)
