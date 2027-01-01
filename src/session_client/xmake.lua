@@ -4,8 +4,9 @@
 
 target("emulator_session_client")
     set_kind("static")
-    add_files("client.cpp", "c_api.cpp", "package.cpp", "screen.cpp", "setup_version.cpp")
+    add_files("client.cpp", "c_api.cpp", "package.cpp", "screen.cpp", "setup_version.cpp", "firmware_download.cpp")
     add_files(path.join(os.projectdir(), "build", "generated", "firmware_recipe.cpp"))
     add_deps("emulator_firmware_recipe")
     add_frameworks("CoreFoundation", {public = true})
+    add_syslinks("curl", {public = true})
     add_deps("emulator_session_protocol", {public = true})

@@ -350,3 +350,15 @@ target("emulator_firmware_recipe_test")
         opt.runargs = {(import("tools.firmware_recipe", {rootdir = os.projectdir()}).recipe_file(toolchain))}
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
+
+target("emulator_firmware_download_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/firmware_download_test.cpp")
+    add_deps("emulator_session_client")
+    add_tests("firmware_download")
+    on_test(function (target, opt)
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("firmware-download"),
+                       path.join(os.projectdir(), "tests", "unit", "firmware_server.py")}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)

@@ -143,7 +143,7 @@ struct InstalledApplication {
 [[nodiscard]] GuestAnswer delete_application(const SessionRecord& session, std::string_view bundle_identifier,
     std::chrono::milliseconds timeout);
 
-enum class FirmwareState { NotDownloaded, Downloading, Installed, Failed };
+enum class FirmwareState { NotDownloaded, Downloading, Installed };
 
 struct Firmware {
     std::string device;
