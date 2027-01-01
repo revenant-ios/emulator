@@ -81,6 +81,13 @@ void close_on_exec(int descriptor)
     static_cast<void>(::fcntl(descriptor, F_SETFD, FD_CLOEXEC));
 }
 
+volatile sig_atomic_t terminate_signal = 0;
+
+void on_terminate(int signal_number)
+{
+    terminate_signal = signal_number;
+}
+
 void nonblocking(int descriptor)
 {
     const auto flags = ::fcntl(descriptor, F_GETFL, 0);
@@ -281,6 +288,8 @@ private:
         int from_child[2];
         if (::pipe(to_child) != 0 || ::pipe(from_child) != 0)
             throw std::runtime_error { "cannot create the emulator pipes" };
+        for (const auto descriptor : { to_child[0], to_child[1], from_child[0], from_child[1] })
+            close_on_exec(descriptor);
         std::vector<std::string> arguments { options_.emulator.string() };
         arguments.insert(arguments.end(), options_.emulator_arguments.begin(), options_.emulator_arguments.end());
         arguments.push_back("--control-stdin");
@@ -658,6 +667,12 @@ private:
 
     void service(std::int64_t timeout)
     {
+        if (terminate_signal != 0 && child_ > 0 && quit_requested_ms_ == 0) {
+            log_line("[session] signal " + std::to_string(static_cast<int>(terminate_signal)) + ": asking the emulator to quit");
+            quit_requested_ms_ = now_ms();
+            write_child("quit\n");
+            flush_child();
+        }
         std::vector<pollfd> fds;
         fds.push_back(pollfd { listener_, POLLIN, 0 });
         const auto child_index = fds.size();
@@ -778,6 +793,9 @@ private:
 int main(int argc, char** argv)
 {
     signal(SIGPIPE, SIG_IGN);
+    signal(SIGTERM, on_terminate);
+    signal(SIGINT, on_terminate);
+    signal(SIGHUP, on_terminate);
     try {
         Supervisor supervisor { parse_options(argc, argv) };
         return supervisor.run();

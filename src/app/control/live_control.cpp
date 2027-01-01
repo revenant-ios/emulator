@@ -167,14 +167,16 @@ std::vector<LiveControlCommand> LiveControl::poll()
             buffered_input_.append(bytes, static_cast<std::size_t>(received));
         } else if (received == 0) {
             closed_ = true;
+            commands.push_back(simple_command(LiveControlCommandKind::Quit));
         } else if (errno != EINTR && errno != EAGAIN) {
             closed_ = true;
             commands.push_back(error_command("stdin read failed"));
         }
     }
     if ((descriptor.revents & POLLHUP) != 0 &&
-        (descriptor.revents & POLLIN) == 0) {
+        (descriptor.revents & POLLIN) == 0 && !closed_) {
         closed_ = true;
+        commands.push_back(simple_command(LiveControlCommandKind::Quit));
     }
 
     if (buffered_input_.size() > maximum_buffered_input) {
