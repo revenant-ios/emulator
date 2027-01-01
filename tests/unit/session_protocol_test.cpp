@@ -91,7 +91,7 @@ void record_tests()
     record.pid = 123;
     record.process_started_ms = 1700000000123ULL;
     record.started_ms = 1700000000999ULL;
-    record.socket = "/Users/someone/.revenant/emulator/sessions/123-0a1b2c3d.sock";
+    record.socket = "/example/sessions/123-0a1b2c3d.sock";
     record.label = "tests: boot";
     record.device = "iPhone4,1";
     record.release = "6.1.3";
