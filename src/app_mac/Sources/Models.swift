@@ -82,8 +82,9 @@ struct FirmwareItem {
     let state: FirmwareState
     let ownedByApplication: Bool
     let startable: Bool
+    let bytes: Double?
 
-    init(device: String, release: String, build: String, rootfs: String, state: FirmwareState, ownedByApplication: Bool, startable: Bool) {
+    init(device: String, release: String, build: String, rootfs: String, state: FirmwareState, ownedByApplication: Bool, startable: Bool, bytes: Double?) {
         self.device = device
         self.release = release
         self.build = build
@@ -91,21 +92,28 @@ struct FirmwareItem {
         self.state = state
         self.ownedByApplication = ownedByApplication
         self.startable = startable
+        self.bytes = bytes
     }
 
     init?(_ json: [String: Any]) {
-        guard let device = json.text("device"), let release = json.text("release"), let rootfs = json.text("rootfs") else {
+        guard let device = json.text("device"), let release = json.text("release") else {
             return nil
         }
         let state: FirmwareState
         switch json.text("state") {
-        case "installed": state = .installed
-        case "other": state = .notDownloaded
+        case "downloaded": state = .installed
+        case "downloading": state = .downloading(progress: 0)
+        case "not_downloaded": state = .notDownloaded
         default: state = .failed(message: "unknown state")
         }
-        self.init(device: device, release: release, build: json.text("build") ?? "", rootfs: rootfs,
+        self.init(device: device, release: release, build: json.text("build") ?? "", rootfs: json.text("rootfs") ?? "",
                   state: state, ownedByApplication: json.flag("owned_by_application") ?? false,
-                  startable: json.flag("startable") ?? false)
+                  startable: json.flag("startable") ?? false, bytes: json.number("bytes"))
+    }
+
+    func with(state: FirmwareState) -> FirmwareItem {
+        FirmwareItem(device: device, release: release, build: build, rootfs: rootfs, state: state,
+                     ownedByApplication: ownedByApplication, startable: startable, bytes: bytes)
     }
 }
 

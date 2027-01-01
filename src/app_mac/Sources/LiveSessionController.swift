@@ -270,7 +270,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
             let result = Result { () throws -> SessionInfo in
                 guard let firmware = try Client.records("firmware").first(where: {
                     $0.text("device") == device && $0.text("release") == release
-                }), let rootfs = firmware.text("rootfs") else {
+                }), let rootfs = firmware.text("rootfs"), !rootfs.isEmpty else {
                     throw ClientError(message: "The firmware for this session is no longer installed.")
                 }
                 let reply = try Client.object("launch", ["device": device, "release": release, "rootfs": rootfs, "label": label])

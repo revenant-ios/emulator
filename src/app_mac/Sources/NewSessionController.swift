@@ -12,10 +12,18 @@ enum SizeState {
 }
 
 final class FirmwareRow {
-    let item: FirmwareItem
+    private(set) var item: FirmwareItem
     var size = SizeState.unknown
 
     init(_ item: FirmwareItem) {
+        self.item = item
+    }
+
+    var key: String {
+        "\(item.device)/\(item.release)"
+    }
+
+    func update(_ item: FirmwareItem) {
         self.item = item
     }
 }
@@ -79,6 +87,8 @@ final class NewSessionController: NSWindowController {
     private let statusLabel = NSTextField(labelWithString: "")
     private var rows: [FirmwareRow] = []
     private var rowViews: [String: ReleaseRow] = [:]
+    private var watched: Set<String> = []
+    private var pollTimer: Timer?
     private var busy = false
 
     init(defaults: Defaults, onStarted: @escaping (SessionInfo) -> Void) {
@@ -179,8 +189,12 @@ final class NewSessionController: NSWindowController {
             let views: [ReleaseRow] = members.map { row in
                 let view = ReleaseRow(row: row)
                 view.onStart = { [weak self] row in self?.start(row) }
-                rowViews[row.item.rootfs] = view
-                requestSize(of: row)
+                view.onDownload = { [weak self] row in self?.download(row) }
+                view.onCancel = { [weak self] row in self?.cancelDownload(row) }
+                rowViews[row.key] = view
+                if case .installed = row.item.state {
+                    requestSize(of: row)
+                }
                 return view
             }
             sections.append((DeviceNames.name(for: device), views))
@@ -230,7 +244,7 @@ final class NewSessionController: NSWindowController {
                 case .failure(let error):
                     row.size = .failed(Problem(error).title)
                 }
-                self.rowViews[row.item.rootfs]?.update(row: row)
+                self.rowViews[row.key]?.update(row: row)
             }
         }
     }
@@ -265,6 +279,110 @@ final class NewSessionController: NSWindowController {
         case .failure(let error):
             setIdle()
             Problem.present(error, in: window)
+        }
+    }
+
+    private func download(_ row: FirmwareRow) {
+        guard !busy, row.item.state == .notDownloaded else { return }
+        let key = row.key
+        watched.insert(key)
+        row.update(row.item.with(state: .downloading(progress: 0)))
+        rowViews[key]?.update(row: row)
+        let arguments: [String: Any] = [
+            "device": row.item.device,
+            "release": row.item.release,
+            "application_folder": defaults.applicationFirmwareFolder,
+        ]
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try Client.object("firmware_download", arguments) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                switch result {
+                case .success:
+                    self.startPolling()
+                case .failure(let error):
+                    self.watched.remove(key)
+                    self.load()
+                    Problem.present(error, in: self.window)
+                }
+            }
+        }
+    }
+
+    private func cancelDownload(_ row: FirmwareRow) {
+        let arguments: [String: Any] = ["device": row.item.device, "release": row.item.release]
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = Result { try Client.object("firmware_download_cancel", arguments) }
+        }
+    }
+
+    private func startPolling() {
+        guard pollTimer == nil else { return }
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.pollDownloads()
+        }
+    }
+
+    private func stopPolling() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+    }
+
+    private func pollDownloads() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = Result { try Client.records("firmware_download_status") }
+            DispatchQueue.main.async { [weak self] in
+                self?.applyDownloads(result)
+            }
+        }
+    }
+
+    private func applyDownloads(_ result: Result<[[String: Any]], Error>) {
+        let jobs: [[String: Any]]
+        switch result {
+        case .success(let reply):
+            jobs = reply
+        case .failure(let error):
+            watched.removeAll()
+            stopPolling()
+            Problem.present(error, in: window)
+            return
+        }
+        var finished: [(key: String, status: String, message: String)] = []
+        for job in jobs {
+            guard let device = job.text("device"), let release = job.text("release"), let status = job.text("status") else {
+                continue
+            }
+            let key = "\(device)/\(release)"
+            guard watched.contains(key) else { continue }
+            if status == "running" {
+                let total = job.number("bytes_total") ?? 0
+                let done = job.number("bytes_done") ?? 0
+                if let row = rows.first(where: { $0.key == key }) {
+                    row.update(row.item.with(state: .downloading(progress: total > 0 ? min(done / total, 1) : 0)))
+                    rowViews[key]?.update(row: row)
+                }
+            } else {
+                finished.append((key, status, job.text("message") ?? ""))
+            }
+        }
+        for item in finished {
+            watched.remove(item.key)
+            switch item.status {
+            case "installed":
+                setIdle("Downloaded \(item.key.replacingOccurrences(of: "/", with: " iOS ")).")
+            case "cancelled":
+                setIdle("The download was cancelled. The partial file is kept.")
+            default:
+                setIdle()
+                Problem.present(ClientError(message: item.message), in: window)
+            }
+        }
+        if !finished.isEmpty {
+            load()
+        }
+        if watched.isEmpty {
+            stopPolling()
         }
     }
 
@@ -310,11 +428,14 @@ final class NewSessionController: NSWindowController {
 final class ReleaseRow: NSView {
     private(set) var row: FirmwareRow
     var onStart: ((FirmwareRow) -> Void)?
+    var onDownload: ((FirmwareRow) -> Void)?
+    var onCancel: ((FirmwareRow) -> Void)?
     private var enabledForStart = true
     private var hovering = false
     private let title = NSTextField(labelWithString: "")
     private let mark = NSImageView()
     private let size = NSTextField(labelWithString: "")
+    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
 
     init(row: FirmwareRow) {
         self.row = row
@@ -324,7 +445,12 @@ final class ReleaseRow: NSView {
         size.textColor = .secondaryLabelColor
         size.alignment = .right
         mark.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
-        [title, mark, size].forEach { addSubview($0) }
+        cancelButton.bezelStyle = .rounded
+        cancelButton.controlSize = .small
+        cancelButton.target = self
+        cancelButton.action = #selector(cancelTapped(_:))
+        cancelButton.isHidden = true
+        [title, mark, size, cancelButton].forEach { addSubview($0) }
         update(row: row)
     }
 
@@ -336,6 +462,33 @@ final class ReleaseRow: NSView {
         row.item.state == .installed && row.item.startable
     }
 
+    private var downloadable: Bool {
+        row.item.state == .notDownloaded
+    }
+
+    private var isDownloading: Bool {
+        if case .downloading = row.item.state { return true }
+        return false
+    }
+
+    private func sizeText() -> String {
+        switch row.item.state {
+        case .notDownloaded:
+            return "Not downloaded"
+        case .downloading(let progress):
+            return "Downloading, \(Int(progress * 100)) percent"
+        case .failed(let message):
+            return message
+        case .installed:
+            guard row.item.startable else { return "Not supported yet" }
+            switch row.size {
+            case .unknown, .calculating: return ""
+            case .bytes(let bytes): return Format.size(bytes)
+            case .failed(let message): return message
+            }
+        }
+    }
+
     func update(row: FirmwareRow) {
         self.row = row
         let presentation = row.item.state.presentation
@@ -344,19 +497,12 @@ final class ReleaseRow: NSView {
         mark.image = NSImage(systemSymbolName: presentation.symbol, accessibilityDescription: presentation.text)
         mark.toolTip = presentation.text + (row.item.build.isEmpty ? "" : ", build \(row.item.build)")
             + (row.item.startable ? "" : ", the emulator cannot start this device")
-        if row.item.startable {
-            switch row.size {
-            case .unknown, .calculating: size.stringValue = ""
-            case .bytes(let bytes): size.stringValue = Format.size(bytes)
-            case .failed(let message): size.stringValue = message
-            }
-        } else {
-            size.stringValue = "Not supported yet"
-        }
+        size.stringValue = sizeText()
+        cancelButton.isHidden = !isDownloading
         setAccessibilityElement(true)
         setAccessibilityLabel("iOS \(row.item.release), \(presentation.text), \(size.stringValue)"
             + (row.item.startable ? "" : ", the emulator cannot start this device"))
-        setAccessibilityRole(startable ? .button : .group)
+        setAccessibilityRole(startable || downloadable ? .button : .group)
         needsLayout = true
         needsDisplay = true
     }
@@ -368,9 +514,15 @@ final class ReleaseRow: NSView {
     override func layout() {
         super.layout()
         title.frame = NSRect(x: 10, y: 6, width: 130, height: 18)
+        var right = bounds.width - 10
+        if !cancelButton.isHidden {
+            cancelButton.sizeToFit()
+            cancelButton.frame = NSRect(x: right - cancelButton.frame.width, y: 3, width: cancelButton.frame.width, height: 24)
+            right = cancelButton.frame.minX - 8
+        }
         size.sizeToFit()
         let sizeWidth = min(size.frame.width, 160)
-        let sizeX = bounds.width - 10 - sizeWidth
+        let sizeX = right - sizeWidth
         size.frame = NSRect(x: sizeX, y: 6, width: sizeWidth, height: 18)
         mark.frame = NSRect(x: sizeX - 10 - 14, y: 8, width: 14, height: 14)
     }
@@ -392,14 +544,22 @@ final class ReleaseRow: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard hovering, startable else { return }
+        guard hovering, startable || downloadable else { return }
         NSColor.quaternaryLabelColor.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard enabledForStart, startable else { return }
-        onStart?(row)
+        guard enabledForStart else { return }
+        if startable {
+            onStart?(row)
+        } else if downloadable {
+            onDownload?(row)
+        }
+    }
+
+    @objc private func cancelTapped(_ sender: Any?) {
+        onCancel?(row)
     }
 }
 
