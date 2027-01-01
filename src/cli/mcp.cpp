@@ -126,7 +126,9 @@ JsonValue tool_list()
 
     for (const auto& [tool_name, description] : std::vector<std::pair<std::string, std::string>> {
             { "quit_app", "quit a running application of a session through SpringBoard; arguments: identifier" },
-            { "delete_app", "delete an installed user application of a session through installd; arguments: identifier" } }) {
+            { "delete_app", "delete an installed user application of a session through installd; arguments: identifier" },
+            { "launch_app", "launch an installed application of a session through SpringBoard; arguments: identifier" },
+            { "install_app", "install an .ipa, .deb or .app folder into a session; arguments: path" } }) {
         auto entry = JsonValue::object();
         entry["name"] = tool_name;
         entry["description"] = description;
@@ -137,6 +139,9 @@ JsonValue tool_list()
         auto identifier_property = JsonValue::object();
         identifier_property["type"] = "string";
         properties["identifier"] = identifier_property;
+        auto path_property = JsonValue::object();
+        path_property["type"] = "string";
+        properties["path"] = path_property;
         auto schema = JsonValue::object();
         schema["type"] = "object";
         schema["properties"] = properties;
@@ -250,6 +255,27 @@ JsonValue call_tool(const JsonValue& params)
         return call_start_session(arguments);
     if (tool == "stop_session")
         return call_stop_session(arguments);
+    if (tool == "install_app") {
+        const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+            session_argument(arguments));
+        if (!record)
+            throw ClientError { "no session matches; start one or pass session" };
+        const auto path = arguments.find("path") && arguments.find("path")->as_string() ? *arguments.find("path")->as_string() : std::string { };
+        const auto installed = emulator::client::install_package(*record, path, std::chrono::seconds { 600 });
+        return text_content("installed " + installed.package.bundle_identifier + " at " + installed.installed_path, false);
+    }
+    if (tool == "launch_app") {
+        const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+            session_argument(arguments));
+        if (!record)
+            throw ClientError { "no session matches; start one or pass session" };
+        const auto identifier = arguments.find("identifier") && arguments.find("identifier")->as_string()
+            ? *arguments.find("identifier")->as_string() : std::string { };
+        const auto answer = emulator::client::launch_application(*record, identifier, std::chrono::seconds { 120 });
+        if (!answer.ok)
+            throw ClientError { answer.error.empty() ? "launch was refused by the session" : answer.error };
+        return text_content("launched " + identifier, false);
+    }
     if (tool == "quit_app" || tool == "delete_app") {
         const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
             session_argument(arguments));
