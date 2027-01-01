@@ -49,6 +49,7 @@ option("emulator_dynarmic_test_emit_failure")
 option_end()
 
 local host = {plat = "macosx", arch = "arm64"}
+add_requires("revenant@emulator-guest-release 1.0.1", table.join(host, {alias = "emulator-guest-release"}))
 add_requires("revenant@dynarmic 6.7.0", table.join(host, {alias = "dynarmic",
              configs = {test_emit_failure = has_config("emulator_dynarmic_test_emit_failure")}}))
 add_requires("revenant@boost 1.81.0", table.join(host, {alias = "boost"}))
