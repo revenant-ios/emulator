@@ -9,9 +9,19 @@
 #include "session_client/client.hpp"
 #include "session_protocol/session_registry.hpp"
 
+#include <algorithm>
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <crt_externs.h>
 #include <fstream>
+#include <sstream>
 #include <functional>
 #include <iterator>
 #include <optional>
@@ -151,6 +161,48 @@ std::string plist_value(const std::filesystem::path& plist, std::string_view key
     return value ? trimmed(*value) : std::string { };
 }
 
+std::optional<std::string> member_prefix(const std::filesystem::path& archive, const std::string& member, std::size_t limit)
+{
+    int pipe_descriptors[2];
+    if (::pipe(pipe_descriptors) != 0)
+        return std::nullopt;
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, pipe_descriptors[1], 1);
+    posix_spawn_file_actions_addclose(&actions, pipe_descriptors[0]);
+    posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+    const std::string program = "/usr/bin/unzip";
+    const std::string archive_text = archive.string();
+    std::vector<char*> argv { const_cast<char*>(program.c_str()), const_cast<char*>("-p"),
+        const_cast<char*>(archive_text.c_str()), const_cast<char*>(member.c_str()), nullptr };
+    pid_t child = 0;
+    const auto spawned = posix_spawn(&child, program.c_str(), &actions, nullptr, argv.data(), *_NSGetEnviron());
+    posix_spawn_file_actions_destroy(&actions);
+    ::close(pipe_descriptors[1]);
+    if (spawned != 0) {
+        ::close(pipe_descriptors[0]);
+        return std::nullopt;
+    }
+    std::string text;
+    char buffer[65536];
+    while (text.size() < limit) {
+        const auto count = ::read(pipe_descriptors[0], buffer, std::min(sizeof(buffer), limit - text.size()));
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count <= 0)
+            break;
+        text.append(buffer, static_cast<std::size_t>(count));
+    }
+    ::close(pipe_descriptors[0]);
+    ::kill(child, SIGKILL);
+    int status = 0;
+    while (::waitpid(child, &status, 0) < 0 && errno == EINTR) { }
+    if (text.empty())
+        return std::nullopt;
+    return text;
+}
+
 ApplicationInfo application_info(const std::filesystem::path& bundle)
 {
     ApplicationInfo info;
@@ -193,34 +245,51 @@ PackageInfo inspect_package(const std::filesystem::path& package)
     }
     if (std::filesystem::is_regular_file(package) && extension == ".ipa") {
         info.kind = PackageKind::Ipa;
-        const auto root = protocol::default_runs_folder().parent_path() / "inspect";
-        std::filesystem::create_directories(root);
-        const auto folder = root / ("ipa-" + std::to_string(std::hash<std::string>{}(package.string())));
-        std::filesystem::remove_all(folder);
-        std::filesystem::create_directories(folder);
-        if (!capture_output("/usr/bin/ditto", { "-x", "-k", package.string(), folder.string() })) {
-            std::filesystem::remove_all(folder);
+        const auto names = capture_output("/usr/bin/unzip", { "-Z1", package.string() });
+        if (!names)
             return info;
+        std::optional<std::string> plist_member;
+        std::vector<std::string> listed;
+        std::istringstream lines { *names };
+        for (std::string line; std::getline(lines, line);)
+            listed.push_back(line);
+        for (const auto& name : listed) {
+            const auto slash = name.find('/', std::string { "Payload/" }.size());
+            if (name.starts_with("Payload/") && name.ends_with(".app/Info.plist") && slash != std::string::npos &&
+                name.find('/', slash + 1) == std::string::npos) {
+                plist_member = name;
+                break;
+            }
         }
-        try {
-            refuse_unsafe_tree(folder);
-        } catch (...) {
-            std::filesystem::remove_all(folder);
-            throw;
+        if (!plist_member)
+            return info;
+        const auto application_member = plist_member->substr(0, plist_member->size() - std::string { "Info.plist" }.size());
+        const auto plist_bytes = member_prefix(package, *plist_member, 4U * 1024U * 1024U);
+        if (!plist_bytes)
+            return info;
+        const auto root = protocol::default_runs_folder().parent_path() / "inspect";
+        const auto folder = root / ("ipa-" + std::to_string(std::hash<std::string>{}(package.string())));
+        std::error_code ignored;
+        std::filesystem::remove_all(folder, ignored);
+        auto bundle_name = application_member.substr(std::string { "Payload/" }.size());
+        bundle_name.pop_back();
+        const auto bundle = folder / bundle_name;
+        std::filesystem::create_directories(bundle);
+        {
+            std::ofstream output { bundle / "Info.plist", std::ios::binary };
+            output << *plist_bytes;
         }
-        const auto payload = folder / "Payload";
-        std::optional<std::filesystem::path> application;
-        std::error_code error;
-        for (const auto& entry : std::filesystem::directory_iterator { payload, error }) {
-            if (entry.path().extension() == ".app")
-                application = entry.path();
+        const auto executable = plist_value(bundle / "Info.plist", "CFBundleExecutable");
+        if (!executable.empty()) {
+            if (const auto head = member_prefix(package, application_member + executable, 16U * 1024U * 1024U)) {
+                std::ofstream output { bundle / executable, std::ios::binary };
+                output << *head;
+            }
         }
-        if (application) {
-            auto inner = inspect_package(*application);
-            inner.kind = PackageKind::Ipa;
-            info = inner;
-        }
-        std::filesystem::remove_all(folder);
+        auto inner = inspect_package(bundle);
+        inner.kind = PackageKind::Ipa;
+        info = inner;
+        std::filesystem::remove_all(folder, ignored);
         return info;
     }
     if (std::filesystem::is_regular_file(package)) {
