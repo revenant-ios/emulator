@@ -202,6 +202,12 @@ PackageInfo inspect_package(const std::filesystem::path& package)
             std::filesystem::remove_all(folder);
             return info;
         }
+        try {
+            refuse_unsafe_tree(folder);
+        } catch (...) {
+            std::filesystem::remove_all(folder);
+            throw;
+        }
         const auto payload = folder / "Payload";
         std::optional<std::filesystem::path> application;
         std::error_code error;
@@ -227,6 +233,28 @@ PackageInfo inspect_package(const std::filesystem::path& package)
         }
     }
     return info;
+}
+
+void refuse_unsafe_tree(const std::filesystem::path& folder)
+{
+    constexpr std::uintmax_t maximum_bytes = 2ULL * 1024 * 1024 * 1024;
+    std::uintmax_t total = 0;
+    std::error_code error;
+    std::filesystem::recursive_directory_iterator entries { folder, std::filesystem::directory_options::none, error };
+    if (error)
+        throw RefusedError { "cannot read the package: " + error.message() };
+    for (std::filesystem::recursive_directory_iterator end; entries != end; entries.increment(error)) {
+        if (error)
+            throw RefusedError { "cannot read the package: " + error.message() };
+        const auto relative = std::filesystem::relative(entries->path(), folder, error).string();
+        if (entries->is_symlink(error))
+            throw RefusedError { relative + " is a symbolic link; a package with links is refused" };
+        if (entries->is_regular_file(error)) {
+            total += entries->file_size(error);
+            if (total > maximum_bytes)
+                throw RefusedError { "the package holds more than 2 GiB of files, so it is refused" };
+        }
+    }
 }
 
 std::string encrypted_app_refusal(std::string_view name)

@@ -1024,6 +1024,42 @@ namespace {
         return members;
     }
 
+    std::vector<std::string> archive_entries(const std::filesystem::path& archive);
+
+    void refuse_unsafe_deb_data(const std::filesystem::path& archive)
+    {
+        constexpr std::uintmax_t maximum_bytes = 2ULL * 1024 * 1024 * 1024;
+        const auto listing = capture_output("/usr/bin/tar", { "-tvf", archive.string() });
+        if (!listing)
+            throw RefusedError { archive.filename().string() + " cannot be listed, so it is refused" };
+        std::uintmax_t total = 0;
+        for (const auto& line : split_on(*listing, "\n")) {
+            if (line.empty())
+                continue;
+            if (line[0] != '-' && line[0] != 'd')
+                throw RefusedError { "the package data holds a link or a special file, so it is refused" };
+            std::istringstream fields { line };
+            std::string permissions;
+            std::string owner;
+            std::string size_text;
+            fields >> permissions >> owner >> size_text;
+            if (size_text.empty() || size_text.find_first_not_of("0123456789") != std::string::npos)
+                throw RefusedError { "the package data has a malformed size, so it is refused" };
+            if (line[0] == '-') {
+                total += std::stoull(size_text);
+                if (total > maximum_bytes)
+                    throw RefusedError { "the package data declares more than 2 GiB, so it is refused" };
+            }
+        }
+        for (const auto& name : archive_entries(archive)) {
+            bool escapes = name.starts_with("/");
+            for (const auto& part : std::filesystem::path { name })
+                escapes = escapes || part == "..";
+            if (escapes)
+                throw RefusedError { "the package data holds the path " + name + ", which leaves the root, so it is refused" };
+        }
+    }
+
     std::vector<std::string> archive_entries(const std::filesystem::path& archive)
     {
         std::vector<std::string> entries;
@@ -1161,6 +1197,7 @@ namespace {
             if (!std::filesystem::exists(rootfs / entry))
                 created.push_back(entry);
         }
+        refuse_unsafe_deb_data(data_archive);
         if (!capture_output("/usr/bin/tar", { "-xpf", data_archive.string(), "-C", rootfs.string() }))
             throw RefusedError { "cannot unpack the data of " + package.filename().string() + " into " + rootfs.string() };
         std::string body = "kind=refresh\nidentifier=" + identifier + "\n";
@@ -1193,6 +1230,7 @@ InstallResult install_package(const SessionRecord& session, const std::filesyste
             if (result.package.kind == PackageKind::Ipa) {
                 if (!capture_output("/usr/bin/ditto", { "-x", "-k", package.string(), scratch.string() }))
                     throw RefusedError { "cannot unpack " + package.filename().string() };
+                refuse_unsafe_tree(scratch);
                 std::error_code error;
                 for (const auto& entry : std::filesystem::directory_iterator { scratch / "Payload", error }) {
                     if (entry.path().extension() == ".app")
@@ -1473,6 +1511,11 @@ std::filesystem::path bundled_supervisor_program()
 std::filesystem::path bundled_installer_program()
 {
     return executable_folder() / "revenant-installer";
+}
+
+void check_deb_data_archive(const std::filesystem::path& archive)
+{
+    refuse_unsafe_deb_data(archive);
 }
 
 }

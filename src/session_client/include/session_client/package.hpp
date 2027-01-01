@@ -52,5 +52,7 @@ struct ApplicationInfo {
 [[nodiscard]] ApplicationInfo application_info(const std::filesystem::path& bundle);
 [[nodiscard]] PackageInfo inspect_package(const std::filesystem::path& package);
 [[nodiscard]] std::string encrypted_app_refusal(std::string_view name);
+void refuse_unsafe_tree(const std::filesystem::path& folder);
+void check_deb_data_archive(const std::filesystem::path& archive);
 
 }
