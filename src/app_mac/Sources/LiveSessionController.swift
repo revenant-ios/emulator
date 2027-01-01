@@ -226,7 +226,6 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 12
-        stack.edgeInsets = NSEdgeInsets(top: 18, left: 24, bottom: 18, right: 24)
         stack.translatesAutoresizingMaskIntoConstraints = false
         let panel = NSView()
         panel.wantsLayer = true
@@ -235,10 +234,10 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         panel.translatesAutoresizingMaskIntoConstraints = false
         panel.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: panel.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: panel.topAnchor, constant: 20),
+            stack.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -20),
+            stack.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -20),
         ])
         endedOverlay.addSubview(panel)
         NSLayoutConstraint.activate([
