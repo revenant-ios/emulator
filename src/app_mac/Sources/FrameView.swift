@@ -11,6 +11,11 @@ final class FrameView: NSView {
     var touchSize = CGSize(width: 320, height: 480)
     var onTouch: ((String, CGFloat, CGFloat) -> Void)?
     var onDrop: (([URL]) -> Void)?
+    var menuProvider: (() -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        menuProvider?()
+    }
     private var dropHighlight = false {
         didSet { needsDisplay = true }
     }

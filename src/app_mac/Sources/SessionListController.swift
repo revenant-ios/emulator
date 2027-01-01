@@ -15,6 +15,7 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         ToolbarButton(identifier: "new", label: "New Session", symbol: "plus", action: #selector(SessionListController.newSession(_:))),
     ])
     var thumbnails: [String: NSImage] = [:]
+    private var menus: [String: SessionMenu] = [:]
     private var sessions: [SessionInfo] = []
     private var liveWindows: [String: LiveSessionController] = [:]
     private var newSessionController: NewSessionController?
@@ -47,7 +48,7 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         collection.allowsMultipleSelection = false
         collection.backgroundColors = [.clear]
         collection.register(SessionItem.self, forItemWithIdentifier: SessionItem.identifier)
-        collection.menuProvider = { [weak self] _ in self?.contextMenu() }
+        collection.menuProvider = { [weak self] event in self?.contextMenu(for: event) }
         collection.registerForDraggedTypes(PackageDrop.pasteboardTypes)
         collection.targetChanged = { [weak self] index in self?.highlightDropTarget(index) }
         collection.performDrop = { [weak self] index, urls in self?.dropPackages(urls, at: index) }
@@ -135,6 +136,13 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         case .success(let records):
             let selected = selectedSession?.id
             sessions = records.compactMap { SessionInfo($0) }
+            for session in sessions where menus[session.id] == nil {
+                let handler = SessionMenu(session: session, window: window,
+                    onOpen: { [weak self] in self?.open(session) },
+                    onDetails: { [weak self] in self?.showSelectedDetails(nil) })
+                menus[session.id] = handler
+                handler.loadApplications { }
+            }
             collection.reloadData()
             if let selected, let index = sessions.firstIndex(where: { $0.id == selected }) {
                 collection.selectItems(at: [IndexPath(item: index, section: 0)], scrollPosition: [])
@@ -222,14 +230,14 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         PackageDrop.handle(urls, into: sessions[index.item], in: window) { name in cell?.setInstalling(name) }
     }
 
-    private func contextMenu() -> NSMenu? {
-        guard selectedSession != nil else { return nil }
-        let menu = NSMenu()
-        menu.addItem(withTitle: "Open", action: #selector(openSelectedSession(_:)), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Details", action: #selector(showSelectedDetails(_:)), keyEquivalent: "").target = self
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(withTitle: "Stop Session", action: #selector(stopSelectedSession(_:)), keyEquivalent: "").target = self
-        return menu
+    private func contextMenu(for event: NSEvent) -> NSMenu? {
+        guard let index = collection.indexPathForItem(at: collection.convert(event.locationInWindow, from: nil)),
+              sessions.indices.contains(index.item) else { return nil }
+        collection.deselectAll(nil)
+        collection.selectItems(at: [index], scrollPosition: [])
+        let session = sessions[index.item]
+        guard let handler = menus[session.id] else { return nil }
+        return handler.menu(grid: true)
     }
 
     @objc func showSelectedDetails(_ sender: Any?) {

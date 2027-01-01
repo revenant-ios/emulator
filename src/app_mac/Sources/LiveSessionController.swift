@@ -23,6 +23,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
     private let control = DispatchQueue(label: "revenant.live-session.control")
     private let caption = NSTextField(labelWithString: "")
     private let installing = InstallProgressView()
+    private var menuHandler: SessionMenu?
     private let captionHeight: CGFloat = 34
     private var connection: Int?
     private var screenSize = CGSize.zero
@@ -50,6 +51,10 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
             self?.touch(phase, x, y)
         }
         frameView.setAccessibilityLabel("Session screen")
+        let handler = SessionMenu(session: session, window: window, onOpen: nil, onDetails: nil)
+        handler.loadApplications { }
+        menuHandler = handler
+        frameView.menuProvider = { [weak self] in self?.menuHandler?.menu(grid: false) }
         frameView.registerForDraggedTypes(PackageDrop.pasteboardTypes)
         frameView.onDrop = { [weak self] urls in
             guard let self else { return }
