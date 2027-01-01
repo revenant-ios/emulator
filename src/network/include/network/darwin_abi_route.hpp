@@ -55,6 +55,11 @@ inline constexpr DarwinAbiRoute legacy_iopolicysys_route {
     DarwinAbiEpoch::IphoneOs2, DarwinAbiEpoch::Later
 };
 
+inline constexpr DarwinAbiRoute path_of_file_id_route {
+    DarwinAbiDomain::BsdSyscall, 427U, DarwinAbiCompatibility::VersionSensitive,
+    DarwinAbiEpoch::Darwin10, DarwinAbiEpoch::Later
+};
+
 inline constexpr DarwinAbiRoute arm_cache_trap_execute_route {
     DarwinAbiDomain::ArmFastTrap,
     0U,
