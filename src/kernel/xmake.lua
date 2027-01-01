@@ -80,7 +80,8 @@ library("emulator_kernel_mach_thread", {"mach/thread/creation.cpp", "mach/thread
         "mach/thread/state.cpp"}, {"emulator_foundation", "emulator_mach"})
 library("emulator_kernel_mach_vm", {"mach/vm/allocate.cpp", "mach/vm/copy.cpp", "mach/vm/deallocate.cpp",
         "mach/vm/inherit.cpp", "mach/vm/kernel_rpc.cpp", "mach/vm/map.cpp", "mach/vm/memory_entry.cpp",
-        "mach/vm/protect.cpp", "mach/vm/purgable.cpp", "mach/vm/read.cpp", "mach/vm/remap.cpp", "mach/vm/region.cpp"},
+        "mach/vm/protect.cpp", "mach/vm/purgable.cpp", "mach/vm/read.cpp", "mach/vm/remap.cpp", "mach/vm/region.cpp",
+        "mach/vm/guest_vm_range.cpp"},
         {"emulator_foundation"})
 
 target("emulator_kernel_mach_input")
