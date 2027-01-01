@@ -239,7 +239,7 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
         options.graphics = text_argument(arguments, "graphics", settings.graphics);
         if (options.device.empty() || options.firmware_rootfs.empty())
             throw std::invalid_argument { "launch needs device and rootfs" };
-        const auto timeout = milliseconds_argument(arguments, "timeout_ms", 120000);
+        const auto timeout = milliseconds_argument(arguments, "timeout_ms", 300000);
         const auto* unlock = arguments.find("unlock");
         const auto started = emulator::client::start_session(options, timeout, !unlock || unlock->as_bool().value_or(true));
         auto object = emulator::protocol::session_record_to_json(started.record);

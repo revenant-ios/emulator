@@ -246,7 +246,7 @@ int command_start(const Arguments& arguments)
     options.time_dilation = arguments.option("--time-dilation") ? std::stoi(*arguments.option("--time-dilation")) : settings.time_dilation;
     options.network = arguments.option("--network").value_or(settings.network);
     options.graphics = arguments.option("--graphics").value_or(settings.graphics);
-    const auto timeout = timeout_of(arguments, 120);
+    const auto timeout = timeout_of(arguments, 300);
     const auto started = emulator::client::start_session(options, timeout, !arguments.flag("--keep-locked"));
     const auto& record = started.record;
     if (arguments.flag("--json")) {

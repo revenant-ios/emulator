@@ -252,7 +252,7 @@ JsonValue call_start_session(const JsonValue& arguments)
     options.time_dilation = settings.time_dilation;
     options.network = settings.network;
     options.graphics = settings.graphics;
-    const auto started = emulator::client::start_session(options, std::chrono::seconds { 120 }, true);
+    const auto started = emulator::client::start_session(options, std::chrono::seconds { 300 }, true);
     return text_content(emulator::protocol::session_record_to_json(started.record).dump(), false);
 }
 
