@@ -11,7 +11,7 @@ set_defaultmode("release")
 
 set_policy("package.requires_lock", true)
 
-local toolchain = "f30b65387d8a72fcb655b76627a29c4f1b7d5781"
+local toolchain = "4045ece1f87b7dabdfc3a6611419f5e8c96b160e"
 
 add_repositories("toolchain-index https://github.com/revenant-ios/toolchain.git main")
 add_addons("toolchain " .. toolchain)
