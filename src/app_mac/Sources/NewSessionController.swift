@@ -284,10 +284,10 @@ final class NewSessionController: NSWindowController {
     }
 
     private func download(_ row: FirmwareRow) {
-        guard !busy, row.item.state == .notDownloaded else { return }
+        guard !busy, row.item.state == .notDownloaded, row.item.startable else { return }
         let key = row.key
         watched.insert(key)
-        row.update(row.item.with(state: .downloading(progress: 0)))
+        row.update(row.item.with(state: .downloading(done: 0, total: row.item.downloadBytes ?? 0)))
         rowViews[key]?.update(row: row)
         let arguments: [String: Any] = [
             "device": row.item.device,
@@ -357,10 +357,10 @@ final class NewSessionController: NSWindowController {
             let key = "\(device)/\(release)"
             guard watched.contains(key) else { continue }
             if status == "running" {
-                let total = job.number("bytes_total") ?? 0
                 let done = job.number("bytes_done") ?? 0
                 if let row = rows.first(where: { $0.key == key }) {
-                    row.update(row.item.with(state: .downloading(progress: total > 0 ? min(done / total, 1) : 0)))
+                    let total = job.number("bytes_total") ?? row.item.downloadBytes ?? 0
+                    row.update(row.item.with(state: .downloading(done: done, total: total)))
                     rowViews[key]?.update(row: row)
                 }
             } else {
@@ -423,146 +423,6 @@ final class NewSessionController: NSWindowController {
                 }
             }
         }
-    }
-}
-
-final class ReleaseRow: NSView {
-    private(set) var row: FirmwareRow
-    var onStart: ((FirmwareRow) -> Void)?
-    var onDownload: ((FirmwareRow) -> Void)?
-    var onCancel: ((FirmwareRow) -> Void)?
-    private var enabledForStart = true
-    private var hovering = false
-    private let title = NSTextField(labelWithString: "")
-    private let mark = NSImageView()
-    private let size = NSTextField(labelWithString: "")
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-
-    init(row: FirmwareRow) {
-        self.row = row
-        super.init(frame: .zero)
-        title.font = .systemFont(ofSize: 13)
-        size.font = .systemFont(ofSize: 12)
-        size.textColor = .secondaryLabelColor
-        size.alignment = .right
-        mark.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
-        cancelButton.bezelStyle = .rounded
-        cancelButton.controlSize = .small
-        cancelButton.target = self
-        cancelButton.action = #selector(cancelTapped(_:))
-        cancelButton.isHidden = true
-        [title, mark, size, cancelButton].forEach { addSubview($0) }
-        update(row: row)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("ReleaseRow is created in code only")
-    }
-
-    private var startable: Bool {
-        row.item.state == .installed && row.item.startable
-    }
-
-    private var downloadable: Bool {
-        row.item.state == .notDownloaded
-    }
-
-    private var isDownloading: Bool {
-        if case .downloading = row.item.state { return true }
-        return false
-    }
-
-    private func sizeText() -> String {
-        switch row.item.state {
-        case .notDownloaded:
-            return "Not downloaded"
-        case .downloading(let progress):
-            return "Downloading, \(Int(progress * 100)) percent"
-        case .failed(let message):
-            return message
-        case .installed:
-            let size: String
-            switch row.size {
-            case .unknown, .calculating: size = ""
-            case .bytes(let bytes): size = Format.size(bytes)
-            case .failed(let message): size = message
-            }
-            guard row.item.startable else { return size.isEmpty ? "Not supported yet" : "\(size) · not supported yet" }
-            return size
-        }
-    }
-
-    func update(row: FirmwareRow) {
-        self.row = row
-        let presentation = row.item.state.presentation
-        title.stringValue = "iOS \(row.item.release)"
-        title.textColor = row.item.startable ? .labelColor : .secondaryLabelColor
-        mark.image = NSImage(systemSymbolName: presentation.symbol, accessibilityDescription: presentation.text)
-        mark.toolTip = presentation.text + (row.item.build.isEmpty ? "" : ", build \(row.item.build)")
-            + (row.item.startable ? "" : ", the emulator cannot start this device")
-        size.stringValue = sizeText()
-        cancelButton.isHidden = !isDownloading
-        setAccessibilityElement(true)
-        setAccessibilityLabel("iOS \(row.item.release), \(presentation.text), \(size.stringValue)"
-            + (row.item.startable ? "" : ", the emulator cannot start this device"))
-        setAccessibilityRole(startable || downloadable ? .button : .group)
-        needsLayout = true
-        needsDisplay = true
-    }
-
-    func setEnabled(_ enabled: Bool) {
-        enabledForStart = enabled
-    }
-
-    override func layout() {
-        super.layout()
-        title.frame = NSRect(x: 10, y: 6, width: 130, height: 18)
-        var right = bounds.width - 10
-        if !cancelButton.isHidden {
-            cancelButton.sizeToFit()
-            cancelButton.frame = NSRect(x: right - cancelButton.frame.width, y: 3, width: cancelButton.frame.width, height: 24)
-            right = cancelButton.frame.minX - 8
-        }
-        size.sizeToFit()
-        let sizeWidth = min(size.frame.width, 160)
-        let sizeX = right - sizeWidth
-        size.frame = NSRect(x: sizeX, y: 6, width: sizeWidth, height: 18)
-        mark.frame = NSRect(x: sizeX - 10 - 14, y: 8, width: 14, height: 14)
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach { removeTrackingArea($0) }
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil))
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard hovering, startable || downloadable else { return }
-        NSColor.quaternaryLabelColor.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard enabledForStart else { return }
-        if startable {
-            onStart?(row)
-        } else if downloadable {
-            onDownload?(row)
-        }
-    }
-
-    @objc private func cancelTapped(_ sender: Any?) {
-        onCancel?(row)
     }
 }
 

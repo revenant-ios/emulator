@@ -56,7 +56,7 @@ struct SessionInfo {
 
 enum FirmwareState: Equatable {
     case notDownloaded
-    case downloading(progress: Double)
+    case downloading(done: Double, total: Double)
     case installed
     case failed(message: String)
 
@@ -64,8 +64,8 @@ enum FirmwareState: Equatable {
         switch self {
         case .notDownloaded:
             return ("arrow.down.circle", "Not downloaded")
-        case .downloading(let progress):
-            return ("arrow.down.circle", "Downloading, \(Int(progress * 100)) percent")
+        case .downloading:
+            return ("arrow.down.circle", "Downloading")
         case .installed:
             return ("checkmark.circle.fill", "Installed")
         case .failed(let message):
@@ -83,8 +83,9 @@ struct FirmwareItem {
     let ownedByApplication: Bool
     let startable: Bool
     let bytes: Double?
+    let downloadBytes: Double?
 
-    init(device: String, release: String, build: String, rootfs: String, state: FirmwareState, ownedByApplication: Bool, startable: Bool, bytes: Double?) {
+    init(device: String, release: String, build: String, rootfs: String, state: FirmwareState, ownedByApplication: Bool, startable: Bool, bytes: Double?, downloadBytes: Double?) {
         self.device = device
         self.release = release
         self.build = build
@@ -93,27 +94,29 @@ struct FirmwareItem {
         self.ownedByApplication = ownedByApplication
         self.startable = startable
         self.bytes = bytes
+        self.downloadBytes = downloadBytes
     }
 
     init?(_ json: [String: Any]) {
         guard let device = json.text("device"), let release = json.text("release") else {
             return nil
         }
+        let downloadBytes = json.number("download_bytes")
         let state: FirmwareState
         switch json.text("state") {
         case "downloaded": state = .installed
-        case "downloading": state = .downloading(progress: 0)
+        case "downloading": state = .downloading(done: json.number("bytes") ?? 0, total: downloadBytes ?? 0)
         case "not_downloaded": state = .notDownloaded
         default: state = .failed(message: "unknown state")
         }
         self.init(device: device, release: release, build: json.text("build") ?? "", rootfs: json.text("rootfs") ?? "",
                   state: state, ownedByApplication: json.flag("owned_by_application") ?? false,
-                  startable: json.flag("startable") ?? false, bytes: json.number("bytes"))
+                  startable: json.flag("startable") ?? false, bytes: json.number("bytes"), downloadBytes: downloadBytes)
     }
 
     func with(state: FirmwareState) -> FirmwareItem {
         FirmwareItem(device: device, release: release, build: build, rootfs: rootfs, state: state,
-                     ownedByApplication: ownedByApplication, startable: startable, bytes: bytes)
+                     ownedByApplication: ownedByApplication, startable: startable, bytes: bytes, downloadBytes: downloadBytes)
     }
 }
 
