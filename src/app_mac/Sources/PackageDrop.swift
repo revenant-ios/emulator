@@ -40,8 +40,8 @@ enum PackageDrop {
         }
         switch inspected.text("kind") {
         case "ipa", "app":
-            if inspected.flag("encrypted") == true {
-                return "This app is encrypted by the App Store and cannot be installed."
+            if let refusal = inspected.text("refusal") {
+                return refusal
             }
             return nil
         case "deb":
