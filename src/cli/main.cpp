@@ -70,7 +70,7 @@ Arguments parse_arguments(int argc, char** argv, int first)
     Arguments result;
     for (int index = first; index < argc; ++index) {
         const std::string item = argv[index];
-        if (item == "--json" || item == "--follow") {
+        if (item == "--json" || item == "--follow" || item == "--keep-locked") {
             result.flags.push_back(item);
         } else if (item.starts_with("--")) {
             bool known = false;
@@ -247,6 +247,8 @@ int command_start(const Arguments& arguments)
     const auto timeout = timeout_of(arguments, 120);
     const auto launched = emulator::client::launch_session(options);
     const auto record = emulator::client::wait_for_announcement(sessions_folder, launched.pid, timeout);
+    if (!arguments.flag("--keep-locked"))
+        emulator::client::unlock_after_boot(record, timeout);
     if (arguments.flag("--json")) {
         auto result = emulator::protocol::session_record_to_json(record);
         result["run_folder"] = launched.run_folder.string();
