@@ -64,12 +64,10 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         scroll.autoresizingMask = [.width, .height]
         content.addSubview(scroll)
 
-        let line = NSTextField(labelWithString: "No sessions are running.")
-        line.textColor = .secondaryLabelColor
         let button = NSButton(title: "New Session", target: self, action: #selector(newSession(_:)))
         button.bezelStyle = .rounded
         button.keyEquivalent = "\r"
-        emptyView.setViews([line, button], in: .center)
+        emptyView.setViews([button], in: .center)
         emptyView.orientation = .vertical
         emptyView.alignment = .centerX
         emptyView.spacing = 12
