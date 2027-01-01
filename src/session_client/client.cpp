@@ -672,6 +672,8 @@ LaunchResult launch_session(const LaunchOptions& options)
     LaunchResult result;
     result.run_folder = options.runs_folder / ("run-" + token + ".noindex");
     std::filesystem::create_directories(result.run_folder);
+    if (::chmod(result.run_folder.c_str(), 0700) != 0)
+        throw ClientError { "cannot restrict " + result.run_folder.string() + " to its owner: " + errno_text() };
     const auto rootfs = result.run_folder / "rootfs";
     if (::clonefile(options.firmware_rootfs.c_str(), rootfs.c_str(), 0) != 0)
         throw ClientError { "cannot clone " + options.firmware_rootfs.string() + " to " + rootfs.string() + ": " + errno_text() };

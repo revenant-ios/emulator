@@ -71,16 +71,17 @@ std::filesystem::path default_sessions_folder()
 void ensure_private_folder(const std::filesystem::path& folder)
 {
     std::error_code error;
+    const bool existed = std::filesystem::is_directory(folder, error);
     std::filesystem::create_directories(folder, error);
     if (error)
         throw std::runtime_error { "cannot create " + folder.string() + ": " + error.message() };
+    if (!existed && ::chmod(folder.c_str(), 0700) != 0)
+        throw std::runtime_error { "cannot restrict " + folder.string() + " to its owner: " + std::strerror(errno) };
     struct stat status { };
     if (::stat(folder.c_str(), &status) != 0)
         throw std::runtime_error { "cannot read " + folder.string() + ": " + std::strerror(errno) };
     if (status.st_uid != geteuid())
         throw std::runtime_error { folder.string() + " belongs to another user" };
-    if ((status.st_mode & 0777) != 0700 && ::chmod(folder.c_str(), 0700) != 0)
-        throw std::runtime_error { "cannot restrict " + folder.string() + " to its owner: " + std::strerror(errno) };
 }
 
 std::string make_session_id(pid_t pid)
