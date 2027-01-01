@@ -31,3 +31,14 @@ target("emulator_filesystem_exchange_data_test")
         opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("exchange-data")}
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
+
+target("emulator_filesystem_file_id_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("test/file_id_test.cpp")
+    add_deps("emulator_filesystem")
+    add_tests("filesystem.file_id")
+    on_test(function (target, opt)
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("file-id")}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)

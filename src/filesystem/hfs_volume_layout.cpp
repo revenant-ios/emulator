@@ -103,6 +103,25 @@ namespace {
         return std::string { path };
     }
 
+    std::array<std::byte, 16> volume_uuid(const VolumeMetadata& volume)
+    {
+        std::array<std::byte, 16> result { };
+        for (std::size_t half = 0; half < 2; ++half) {
+            std::uint64_t hash = 14'695'981'039'346'656'037ULL + half;
+            for (const auto character :
+                volume.name + '\n' + volume.mounted_device) {
+                hash ^= static_cast<std::uint8_t>(character);
+                hash *= 1'099'511'628'211ULL;
+            }
+            for (std::size_t index = 0; index < 8; ++index)
+                result[half * 8U + index] =
+                    static_cast<std::byte>(hash >> (index * 8U));
+        }
+        result[6] = (result[6] & std::byte { 0x0f }) | std::byte { 0x30 };
+        result[8] = (result[8] & std::byte { 0x3f }) | std::byte { 0x80 };
+        return result;
+    }
+
     VolumeMetadata data_volume(std::string source, std::string mount_point,
         std::string_view options, const std::filesystem::path& rootfs,
         std::uint64_t storage_bytes, std::uint32_t system_blocks)
@@ -137,7 +156,10 @@ namespace {
 
 VolumeLayout::VolumeLayout(
     std::filesystem::path rootfs, std::uint64_t storage_bytes)
+    : root_ { rootfs.lexically_normal().native() }
 {
+    while (root_.size() > 1 && root_.ends_with('/'))
+        root_.pop_back();
     volumes_.push_back(VolumeMetadata { });
     const auto fstab = rootfs / "private/etc/fstab";
     std::ifstream input { fstab };
@@ -173,6 +195,12 @@ VolumeLayout::VolumeLayout(
             data_volume(std::move(source), std::move(mount_point), options,
                 rootfs, storage_bytes, volumes_.front().total_blocks));
     }
+    const auto first_device = volumes_.front().device;
+    for (std::size_t index = 0; index < volumes_.size(); ++index) {
+        volumes_[index].device =
+            first_device + static_cast<std::uint32_t>(index);
+        volumes_[index].uuid = volume_uuid(volumes_[index]);
+    }
 }
 
 const VolumeMetadata& VolumeLayout::for_guest_path(std::string_view path) const
@@ -187,6 +215,23 @@ const VolumeMetadata& VolumeLayout::for_guest_path(std::string_view path) const
         }
     }
     return result ? *result : volumes_.front();
+}
+
+const VolumeMetadata& VolumeLayout::for_host_path(
+    const std::filesystem::path& path) const
+{
+    const std::string_view host { path.native() };
+    return host.size() > root_.size() && host.starts_with(root_) &&
+                   host[root_.size()] == '/'
+               ? for_guest_path(host.substr(root_.size()))
+               : volumes_.front();
+}
+
+const VolumeMetadata* VolumeLayout::for_device(std::uint32_t device) const
+{
+    const auto found = std::ranges::find(
+        volumes_, device, &VolumeMetadata::device);
+    return found == volumes_.end() ? nullptr : &*found;
 }
 
 const VolumeMetadata& VolumeLayout::for_mounted_device(

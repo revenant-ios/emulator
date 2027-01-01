@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -23,6 +24,9 @@ public:
 
     [[nodiscard]] const VolumeMetadata& for_guest_path(
         std::string_view path) const;
+    [[nodiscard]] const VolumeMetadata& for_host_path(
+        const std::filesystem::path& path) const;
+    [[nodiscard]] const VolumeMetadata* for_device(std::uint32_t device) const;
     [[nodiscard]] const VolumeMetadata& for_mounted_device(
         std::string_view device) const;
     [[nodiscard]] bool is_mount_root(std::string_view path) const;
@@ -32,6 +36,7 @@ public:
     }
 
 private:
+    std::string root_;
     std::vector<VolumeMetadata> volumes_;
 };
 

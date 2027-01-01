@@ -18,6 +18,7 @@ The emulator is one of the members of [revenant](https://github.com/revenant-ios
 | [Guest memory under parallel execution](explanation/memory-model.md) | the design for two-core guests to use the page tables, the exclusive monitor, and what is still open |
 | [Load average and interface records](explanation/load-average-and-link-sysctl.md) | the `vm.loadavg` and `net.link.generic` answers, and what is not modelled |
 | [Directory attribute listing](explanation/directory-attributes.md) | `getdirentriesattr`: what is matched to XNU, and what is not |
+| [Volumes and file identifiers](explanation/volumes-and-file-identifiers.md) | device numbers, volume attributes and the path of a file identifier, measured on a phone |
 | [iOS 6.1.3](explanation/ios-6.1.3.md) | what kept 6.1.3 from booting, and what fixed it |
 | [Control surface](reference/control-surface.md) | the `--control-stdin` commands and the log lines |
 | [Fatal-fault report](reference/fault-report.md) | the fields of the fatal line and the fault words, and how their addresses are named |

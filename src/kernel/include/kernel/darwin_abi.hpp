@@ -63,11 +63,6 @@ namespace open_flag {
     inline constexpr std::uint32_t exclusive = 0x0800;
 }
 
-namespace path_configuration {
-    inline constexpr std::uint32_t disabled_control_character = 9;
-    inline constexpr std::uint32_t disabled_control_character_value = 0xff;
-}
-
 namespace memory_advice {
     inline constexpr std::uint32_t normal = 0;
     inline constexpr std::uint32_t random = 1;
@@ -202,6 +197,8 @@ namespace syscall {
     inline constexpr std::uint32_t get_priority = 100;
     inline constexpr std::uint32_t unlink = 10;
     inline constexpr std::uint32_t exchange_data = 223;
+    inline constexpr std::uint32_t path_of_file_id = 427;
+    inline constexpr std::uint32_t path_configuration = 191;
     inline constexpr std::uint32_t change_mode = 15;
     inline constexpr std::uint32_t change_owner = 16;
     inline constexpr std::uint32_t change_flags = 34;
