@@ -160,8 +160,11 @@ function assemble(target)
 ]])
     check_portable(helpers)
     check_portable(macos)
+    local guest_helpers = { ["revenant-installer"] = true, ["revenant-sblaunch"] = true, ["revenant-runner"] = true, ["revenant-shot"] = true }
     for _, file in ipairs(os.files(path.join(helpers, "*"))) do
-        os.vrunv("codesign", {"--force", "--sign", "-", "--entitlements", entitlements, file})
+        if not guest_helpers[path.filename(file)] then
+            os.vrunv("codesign", {"--force", "--sign", "-", "--entitlements", entitlements, file})
+        end
     end
     os.vrunv("codesign", {"--force", "--sign", "-", "--entitlements", entitlements, path.join(macos, "RevenantEmulator")})
     os.vrunv("codesign", {"--force", "--sign", "-", application})
