@@ -118,24 +118,21 @@ FrameSource::FrameSource(std::filesystem::path path, FrameFormat format)
 
 std::optional<std::uint64_t> FrameSource::identity() const
 {
-    if (format_ == FrameFormat::SharedRaw) {
-        const auto descriptor = ::open(path_.c_str(), O_RDONLY);
-        if (descriptor < 0)
-            return std::nullopt;
-        std::uint8_t header[raw_header_bytes];
-        const auto count = ::pread(descriptor, header, sizeof(header), 0);
-        ::close(descriptor);
-        if (count != static_cast<ssize_t>(sizeof(header)) || std::memcmp(header, "RFRM", 4) != 0)
-            return std::nullopt;
-        return static_cast<std::uint64_t>(read32(header + raw_sequence_offset)) |
-               (static_cast<std::uint64_t>(read32(header + raw_sequence_offset + 4)) << 32U);
-    }
-    struct stat status { };
-    if (::stat(path_.c_str(), &status) != 0)
+    const auto bytes = read_whole_file(path_);
+    if (!bytes)
         return std::nullopt;
-    return static_cast<std::uint64_t>(status.st_ino) * 1'000'003ULL ^
-           static_cast<std::uint64_t>(status.st_mtimespec.tv_sec) * 1'000'000'007ULL ^
-           static_cast<std::uint64_t>(status.st_mtimespec.tv_nsec) ^ static_cast<std::uint64_t>(status.st_size);
+    std::size_t start = 0;
+    if (format_ == FrameFormat::SharedRaw) {
+        if (bytes->size() < raw_header_bytes || std::memcmp(bytes->data(), "RFRM", 4) != 0)
+            return std::nullopt;
+        start = raw_header_bytes;
+    }
+    std::uint64_t hash = 0xcbf29ce484222325ULL;
+    for (std::size_t index = start; index < bytes->size(); ++index) {
+        hash ^= (*bytes)[index];
+        hash *= 0x100000001b3ULL;
+    }
+    return hash;
 }
 
 std::optional<EncodedFrame> FrameSource::encode() const

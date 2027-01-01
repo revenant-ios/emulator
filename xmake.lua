@@ -210,6 +210,17 @@ target("emulator_deb_archive_test")
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
 
+target("emulator_frame_identity_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/frame_identity_test.cpp")
+    add_deps("emulator_frame_source")
+    add_tests("frame_identity")
+    on_test(function (target, opt)
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("frame-identity")}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
+
 target("emulator_client_text_test")
     set_kind("binary")
     set_default(false)
