@@ -152,6 +152,7 @@ struct Firmware {
     FirmwareState state { FirmwareState::Installed };
     std::filesystem::path rootfs;
     std::uintmax_t bytes { 0 };
+    std::uintmax_t download_bytes { 0 };
     bool owned_by_application { false };
     bool startable { false };
 };

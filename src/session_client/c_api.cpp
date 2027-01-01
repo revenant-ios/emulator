@@ -91,6 +91,7 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
         auto firmware = emulator::client::firmware_catalog(emulator::client::firmware_recipes(),
             folder.empty() ? std::nullopt : std::optional<std::filesystem::path> { folder });
         emulator::client::mark_startable(firmware, emulator::client::bundled_emulator_program());
+        emulator::client::learn_download_sizes(firmware, emulator::client::firmware_recipes());
         for (const auto& item : firmware)
             array.push_back(emulator::client::firmware_json(item));
         return array;

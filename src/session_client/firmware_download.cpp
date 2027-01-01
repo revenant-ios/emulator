@@ -19,6 +19,8 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <map>
+#include <mutex>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -511,6 +513,10 @@ JsonValue firmware_json(const Firmware& firmware)
         entry["bytes"] = nullptr;
     else
         entry["bytes"] = static_cast<std::int64_t>(firmware.bytes);
+    if (firmware.download_bytes > 0)
+        entry["download_bytes"] = static_cast<std::int64_t>(firmware.download_bytes);
+    else
+        entry["download_bytes"] = nullptr;
     return entry;
 }
 
@@ -573,6 +579,29 @@ std::vector<Firmware> firmware_catalog(const std::vector<FirmwareRecipe>& recipe
         return std::tie(a.device, a.release, a.build) < std::tie(b.device, b.release, b.build);
     });
     return result;
+}
+
+void learn_download_sizes(std::vector<Firmware>& firmware, const std::vector<FirmwareRecipe>& recipes)
+{
+    static std::mutex guard;
+    static std::map<std::string, std::uintmax_t> known;
+    std::lock_guard<std::mutex> lock { guard };
+    for (auto& item : firmware) {
+        const auto recipe = std::find_if(recipes.begin(), recipes.end(), [&](const FirmwareRecipe& candidate) {
+            return candidate.device == item.device && candidate.release == item.release;
+        });
+        if (recipe == recipes.end())
+            continue;
+        auto cached = known.find(recipe->url);
+        if (cached == known.end()) {
+            try {
+                cached = known.emplace(recipe->url, remote_size(recipe->url)).first;
+            } catch (const std::exception&) {
+                continue;
+            }
+        }
+        item.download_bytes = cached->second;
+    }
 }
 
 FirmwareDownloadResult download_firmware(const std::string& device, const std::string& release,

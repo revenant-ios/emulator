@@ -48,6 +48,7 @@ struct FirmwareDownloadOptions {
 [[nodiscard]] std::filesystem::path bundled_firmware_tool();
 [[nodiscard]] std::vector<Firmware> firmware_catalog(const std::vector<FirmwareRecipe>& recipes,
     const std::optional<std::filesystem::path>& application_folder = std::nullopt);
+void learn_download_sizes(std::vector<Firmware>& firmware, const std::vector<FirmwareRecipe>& recipes);
 [[nodiscard]] std::string_view firmware_state_name(FirmwareState state);
 [[nodiscard]] std::string_view download_status_name(FirmwareDownloadStatus status);
 [[nodiscard]] JsonValue firmware_json(const Firmware& firmware);
