@@ -51,6 +51,11 @@ A session's copy of the root is prepared when it starts, as the toolchain's emul
 - Setup.app is skipped. The host reads the firmware's `SetupVersion` from the Setup binary (the code of Setup stores it with
   `setObject:forKey:`) and writes the setup records. A firmware without one stored value leaves Setup.app to run, as on a
   device. `--setup-version N` overrides the reading.
+  The value is a constant in Setup's code: no plist, record or file of the 6.1.3 firmware root holds it (searched; the other
+  releases were not searched), and Setup writes the value to `com.apple.purplebuddy` only after a completed setup, so the host has to read
+  the constant from the binary. The reader checks every offset against the file's size; a truncated, foreign or unrecognised
+  binary gives no value, the session's copy is left unset, and Setup.app runs at first boot, as on a device. The decoder is
+  tested on truncated and invented inputs (`emulator_setup_version_test`).
 - Auto-Lock is set to Never in every session's copy: `autoLockTime` is -1 in `com.apple.springboard.plist`, the value the
   Settings pane writes for Never. The firmware's own files are not changed, and the Lock button still locks the session.
 - The display stays lit: `SBDisableAutoDim` is true in the same file. SpringBoard's own switch turns off its automatic dimming

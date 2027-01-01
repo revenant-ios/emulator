@@ -210,6 +210,13 @@ target("emulator_deb_archive_test")
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
 
+target("emulator_setup_version_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/setup_version_test.cpp")
+    add_deps("emulator_session_client")
+    add_tests("setup_version")
+
 target("emulator_launch_test")
     set_kind("binary")
     set_default(false)

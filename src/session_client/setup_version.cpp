@@ -6,6 +6,8 @@
 
 #include "session_client/client.hpp"
 
+#include <stdexcept>
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -55,20 +57,29 @@ namespace {
 
     using Registers = std::map<int, std::shared_ptr<Register>>;
 
+    void require(const std::vector<std::uint8_t>& data, std::size_t offset, std::size_t size)
+    {
+        if (offset > data.size() || size > data.size() - offset)
+            throw std::out_of_range { "setup binary ends before offset " + std::to_string(offset + size) };
+    }
+
     std::uint32_t le32(const std::vector<std::uint8_t>& data, std::size_t offset)
     {
+        require(data, offset, 4);
         return static_cast<std::uint32_t>(data[offset]) | (static_cast<std::uint32_t>(data[offset + 1]) << 8U) |
                (static_cast<std::uint32_t>(data[offset + 2]) << 16U) | (static_cast<std::uint32_t>(data[offset + 3]) << 24U);
     }
 
     std::uint32_t be32(const std::vector<std::uint8_t>& data, std::size_t offset)
     {
+        require(data, offset, 4);
         return (static_cast<std::uint32_t>(data[offset]) << 24U) | (static_cast<std::uint32_t>(data[offset + 1]) << 16U) |
                (static_cast<std::uint32_t>(data[offset + 2]) << 8U) | static_cast<std::uint32_t>(data[offset + 3]);
     }
 
     std::uint16_t le16(const std::vector<std::uint8_t>& data, std::size_t offset)
     {
+        require(data, offset, 2);
         return static_cast<std::uint16_t>(data[offset] | (data[offset + 1] << 8U));
     }
 
@@ -317,17 +328,8 @@ namespace {
 
 }
 
-std::optional<int> setup_version_of(const std::filesystem::path& rootfs)
+std::optional<int> setup_version_from(const std::vector<std::uint8_t>& data)
 {
-    const auto executable = rootfs / "Applications" / "Setup.app" / "Setup";
-    std::error_code error;
-    const auto resolved = std::filesystem::canonical(executable, error);
-    if (error)
-        return std::nullopt;
-    std::ifstream input { resolved, std::ios::binary };
-    if (!input)
-        return std::nullopt;
-    const std::vector<std::uint8_t> data { std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> { } };
     const std::string needle { "\0SetupVersion\0", 14 };
     if (std::search(data.begin(), data.end(), needle.begin(), needle.end()) == data.end())
         return std::nullopt;
@@ -342,6 +344,29 @@ std::optional<int> setup_version_of(const std::filesystem::path& rootfs)
             return std::nullopt;
     }
     return static_cast<int>(stored.numbers.front());
+}
+
+std::optional<int> setup_version_in(const std::vector<std::uint8_t>& data)
+{
+    try {
+        return setup_version_from(data);
+    } catch (const std::out_of_range&) {
+        return std::nullopt;
+    }
+}
+
+std::optional<int> setup_version_of(const std::filesystem::path& rootfs)
+{
+    const auto executable = rootfs / "Applications" / "Setup.app" / "Setup";
+    std::error_code error;
+    const auto resolved = std::filesystem::canonical(executable, error);
+    if (error)
+        return std::nullopt;
+    std::ifstream input { resolved, std::ios::binary };
+    if (!input)
+        return std::nullopt;
+    const std::vector<std::uint8_t> data { std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> { } };
+    return setup_version_in(data);
 }
 
 }

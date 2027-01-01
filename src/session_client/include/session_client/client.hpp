@@ -133,6 +133,7 @@ struct InstalledApplication {
 [[nodiscard]] std::vector<InstalledApplication> installed_applications(const SessionRecord& session,
     std::string_view application_type, std::chrono::milliseconds timeout);
 [[nodiscard]] std::optional<int> setup_version_of(const std::filesystem::path& rootfs);
+[[nodiscard]] std::optional<int> setup_version_in(const std::vector<std::uint8_t>& data);
 [[nodiscard]] GuestAnswer launch_application(const SessionRecord& session, std::string_view bundle_identifier,
     std::chrono::milliseconds timeout);
 
