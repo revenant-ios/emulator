@@ -1022,8 +1022,53 @@ void CompatibilityKernel::dispatch_bsd_descriptor_memory(
             bsd_success(cpu, 0);
             return;
         case darwin::fcntl_command::get_protection_class:
+        case darwin::fcntl_command::set_protection_class: {
+            const auto duplicate = duplicated_descriptors_.find(fd);
+            const auto file = file_descriptors_.find(
+                duplicate != duplicated_descriptors_.end() ? duplicate->second
+                                                           : fd);
+            if (file == file_descriptors_.end()) {
+                bsd_error(cpu, bsd_support::bad_file_descriptor);
+                return;
+            }
+            const auto metadata = query_hfs_metadata(file->second, true, false);
+            if (!metadata) {
+                bsd_error(cpu, darwin::error::no_entry);
+                return;
+            }
+            if (registers[1] ==
+                darwin::fcntl_command::get_protection_class) {
+                bsd_success(cpu, metadata->data_protection_class);
+                return;
+            }
+            const auto requested = registers[2];
+            if (requested > darwin::protection_class::last &&
+                requested != darwin::protection_class::volume_default) {
+                bsd_error(cpu, darwin::error::invalid_argument);
+                return;
+            }
+            const auto write_permission =
+                process_.effective_uid == metadata->owner       ? 0200U
+                    : process_.effective_gid == metadata->group ? 0020U
+                                                                : 0002U;
+            if (process_.effective_uid != 0U &&
+                (metadata->mode & write_permission) == 0U) {
+                bsd_error(cpu, bsd_support::bad_file_descriptor);
+                return;
+            }
+            {
+                const std::lock_guard filesystem_lock {
+                    shared_state_->filesystem_mutex
+                };
+                shared_state_->hfs_metadata_overrides[metadata->permanent_id]
+                    .data_protection_class =
+                    requested == darwin::protection_class::volume_default
+                        ? 0U
+                        : requested;
+            }
             bsd_success(cpu, 0);
             return;
+        }
         case darwin::fcntl_command::set_read_ahead:
         case darwin::fcntl_command::set_no_cache:
             bsd_success(cpu, 0);
