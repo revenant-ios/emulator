@@ -194,8 +194,11 @@ JsonValue call_list_sessions()
 {
     const auto sessions = emulator::protocol::list_sessions(emulator::protocol::default_sessions_folder());
     auto array = JsonValue::array();
-    for (const auto& session : sessions)
-        array.push_back(emulator::protocol::session_record_to_json(session));
+    for (const auto& session : sessions) {
+        auto entry = emulator::protocol::session_record_to_json(session);
+        entry["device_name"] = emulator::client::device_display_name(session.device);
+        array.push_back(entry);
+    }
     return text_content(array.dump(), false);
 }
 

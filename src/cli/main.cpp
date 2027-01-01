@@ -191,7 +191,8 @@ int command_list(const Arguments& arguments)
         std::chrono::system_clock::now().time_since_epoch()).count());
     for (const auto& session : sessions) {
         const auto uptime_seconds = now_ms > session.started_ms ? (now_ms - session.started_ms) / 1000U : 0U;
-        std::cout << session.id << '\t' << session.device << '\t' << session.release << '\t'
+        std::cout << session.id << '\t' << session.device << " (" << emulator::client::device_display_name(session.device) << ")\t"
+                  << session.release << '\t'
                   << uptime_seconds << '\t' << session.label << '\n';
     }
     return exit_ok;
@@ -522,8 +523,8 @@ int command_firmware_list(const Arguments& arguments)
         return exit_ok;
     }
     for (const auto& item : firmware) {
-        std::cout << item.device << '\t' << item.release << '\t'
-                  << emulator::client::firmware_state_name(item.state) << '\t';
+        std::cout << item.device << " (" << emulator::client::device_display_name(item.device) << ")\t"
+                  << item.release << '\t' << emulator::client::firmware_state_name(item.state) << '\t';
         if (item.state == emulator::client::FirmwareState::NotDownloaded)
             std::cout << '-';
         else
