@@ -11,28 +11,74 @@ enum PackageDrop {
         pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
 
-    static func handle(_ urls: [URL], into session: SessionInfo, in window: NSWindow?) {
-        guard let url = urls.first else { return }
+    static func fits(_ url: URL) -> Bool {
+        let extensionName = url.pathExtension.lowercased()
+        if extensionName == "ipa" || extensionName == "deb" {
+            return true
+        }
+        var isDirectory: ObjCBool = false
+        return extensionName == "app" && FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
+    static func fits(_ urls: [URL]) -> Bool {
+        urls.contains(where: fits)
+    }
+
+    static func handle(_ urls: [URL], into session: SessionInfo, in window: NSWindow?,
+                       progress: @escaping (String?) -> Void = { _ in }) {
+        let queue = urls.filter(fits)
+        guard !queue.isEmpty else { return }
         DispatchQueue.global(qos: .userInitiated).async {
-            let message = refusal(for: url)
-            DispatchQueue.main.async {
-                if let message {
-                    let alert = NSAlert()
-                    alert.messageText = message
-                    alert.addButton(withTitle: "OK")
-                    if let window {
-                        alert.beginSheetModal(for: window) { _ in }
-                    } else {
-                        alert.runModal()
-                    }
-                    return
+            var failures: [String] = []
+            var installed: [String] = []
+            for url in queue {
+                DispatchQueue.main.async { progress(url.lastPathComponent) }
+                if let message = refusal(for: url) {
+                    failures.append("\(url.lastPathComponent): \(message)")
+                    continue
                 }
+                let done = DispatchSemaphore(value: 0)
+                var outcome: Result<String, Error>?
                 install(url, into: session) { result in
-                    if case .failure(let error) = result {
-                        Problem.present(error, in: window)
-                    }
+                    outcome = result
+                    done.signal()
+                }
+                done.wait()
+                switch outcome {
+                case .success(let identifier):
+                    installed.append(identifier)
+                case .failure(let error):
+                    failures.append("\(url.lastPathComponent): \(Problem(error).title) \(Problem(error).advice)")
+                case .none:
+                    failures.append("\(url.lastPathComponent): the install did not finish")
                 }
             }
+            DispatchQueue.main.async {
+                progress(nil)
+                if failures.isEmpty, queue.count == 1, let identifier = installed.first {
+                    open(identifier, in: session)
+                } else if !failures.isEmpty {
+                    report(failures, installed: installed.count, of: queue.count, in: window)
+                }
+            }
+        }
+    }
+
+    private static func open(_ identifier: String, in session: SessionInfo) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = try? Client.object("launch-app", ["session": session.id, "identifier": identifier])
+        }
+    }
+
+    private static func report(_ failures: [String], installed: Int, of total: Int, in window: NSWindow?) {
+        let alert = NSAlert()
+        alert.messageText = "\(total - failures.count) of \(total) installed."
+        alert.informativeText = failures.joined(separator: "\n")
+        alert.addButton(withTitle: "OK")
+        if let window {
+            alert.beginSheetModal(for: window) { _ in }
+        } else {
+            alert.runModal()
         }
     }
 

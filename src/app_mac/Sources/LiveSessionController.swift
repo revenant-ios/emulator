@@ -22,6 +22,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
     var onRestart: ((SessionInfo) -> Void)?
     private let control = DispatchQueue(label: "revenant.live-session.control")
     private let caption = NSTextField(labelWithString: "")
+    private let installing = InstallProgressView()
     private let captionHeight: CGFloat = 34
     private var connection: Int?
     private var screenSize = CGSize.zero
@@ -52,7 +53,9 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         frameView.registerForDraggedTypes(PackageDrop.pasteboardTypes)
         frameView.onDrop = { [weak self] urls in
             guard let self else { return }
-            PackageDrop.handle(urls, into: self.session, in: self.window)
+            PackageDrop.handle(urls, into: self.session, in: self.window) { [weak self] name in
+                self?.installing.show(name)
+            }
         }
         endedOverlay.isHidden = true
         endedOverlay.wantsLayer = true
@@ -70,7 +73,13 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         content.addSubview(frameView)
         content.addSubview(endedOverlay)
         content.addSubview(caption)
+        installing.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(installing)
         NSLayoutConstraint.activate([
+            installing.leadingAnchor.constraint(equalTo: frameView.leadingAnchor, constant: 12),
+            installing.trailingAnchor.constraint(lessThanOrEqualTo: frameView.trailingAnchor, constant: -12),
+            installing.bottomAnchor.constraint(equalTo: frameView.bottomAnchor, constant: -12),
+            installing.heightAnchor.constraint(equalToConstant: 28),
             frameView.topAnchor.constraint(equalTo: content.topAnchor),
             frameView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             frameView.trailingAnchor.constraint(equalTo: content.trailingAnchor),

@@ -51,6 +51,7 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         collection.registerForDraggedTypes(PackageDrop.pasteboardTypes)
         collection.targetChanged = { [weak self] index in self?.highlightDropTarget(index) }
         collection.performDrop = { [weak self] index, urls in self?.dropPackages(urls, at: index) }
+        collection.dropOnEmptyArea = { [weak self] _ in self?.explainSessionNeeded() }
         collection.setAccessibilityLabel("Sessions")
 
         scroll.documentView = collection
@@ -203,9 +204,22 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         }
     }
 
+    private func explainSessionNeeded() {
+        let alert = NSAlert()
+        alert.messageText = "Start a session first."
+        alert.informativeText = "A package is installed into a running session. Start a session, then drop the package on its cell."
+        alert.addButton(withTitle: "OK")
+        if let window {
+            alert.beginSheetModal(for: window) { _ in }
+        } else {
+            alert.runModal()
+        }
+    }
+
     private func dropPackages(_ urls: [URL], at index: IndexPath) {
         guard sessions.indices.contains(index.item) else { return }
-        PackageDrop.handle(urls, into: sessions[index.item], in: window)
+        let cell = collection.item(at: index) as? SessionItem
+        PackageDrop.handle(urls, into: sessions[index.item], in: window) { name in cell?.setInstalling(name) }
     }
 
     private func contextMenu() -> NSMenu? {

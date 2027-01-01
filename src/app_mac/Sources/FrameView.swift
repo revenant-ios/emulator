@@ -42,7 +42,7 @@ final class FrameView: NSView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        dropHighlight = !PackageDrop.fileURLs(sender.draggingPasteboard).isEmpty
+        dropHighlight = PackageDrop.fits(PackageDrop.fileURLs(sender.draggingPasteboard))
         return dropHighlight ? .copy : []
     }
 
@@ -56,7 +56,7 @@ final class FrameView: NSView {
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         dropHighlight = false
-        let urls = PackageDrop.fileURLs(sender.draggingPasteboard)
+        let urls = PackageDrop.fileURLs(sender.draggingPasteboard).filter(PackageDrop.fits)
         guard !urls.isEmpty else { return false }
         onDrop?(urls)
         return true
