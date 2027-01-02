@@ -4,17 +4,23 @@
 
 import AppKit
 
-extension NSView {
-    func followWidth(of clipView: NSClipView, relayout: @escaping () -> Void) {
+final class ClipFollower {
+    private var observers: [NSObjectProtocol] = []
+
+    init(view: NSView, clipView: NSClipView) {
         clipView.postsFrameChangedNotifications = true
         clipView.postsBoundsChangedNotifications = true
         for name in [NSView.frameDidChangeNotification, NSView.boundsDidChangeNotification] {
-            NotificationCenter.default.addObserver(forName: name, object: clipView, queue: .main) { [weak self] _ in
-                guard let self else { return }
-                self.setFrameSize(NSSize(width: clipView.bounds.width, height: self.frame.height))
-                relayout()
+            let observer = NotificationCenter.default.addObserver(forName: name, object: clipView, queue: .main) { [weak view, weak clipView] _ in
+                guard let view, let clipView else { return }
+                view.setFrameSize(NSSize(width: clipView.bounds.width, height: view.frame.height))
             }
+            observers.append(observer)
         }
-        setFrameSize(NSSize(width: clipView.bounds.width, height: frame.height))
+        view.setFrameSize(NSSize(width: clipView.bounds.width, height: view.frame.height))
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 }

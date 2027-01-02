@@ -81,6 +81,7 @@ final class NewSessionController: NSWindowController {
     private let onStarted: (SessionInfo) -> Void
     private let scroll = NSScrollView()
     private let list = ReleaseList()
+    private var clipFollower: ClipFollower?
     private let addButton = NSButton(title: "Add Firmware…", target: nil, action: nil)
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
     private let spinner = NSProgressIndicator()
@@ -117,7 +118,7 @@ final class NewSessionController: NSWindowController {
         scroll.drawsBackground = false
         scroll.documentView = list
         list.frame = NSRect(x: 0, y: 0, width: Self.width, height: 0)
-        list.followWidth(of: scroll.contentView) {}
+        clipFollower = ClipFollower(view: list, clipView: scroll.contentView)
         scroll.setAccessibilityLabel("Firmware by device")
 
         addButton.bezelStyle = .rounded
