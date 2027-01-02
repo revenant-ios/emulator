@@ -430,6 +430,20 @@ JsonValue call_tool(const JsonValue& params)
     return call_operation(tool, arguments);
 }
 
+bool listed_tool(const std::string& name)
+{
+    const auto listing = tool_list();
+    const auto* tools = listing.find("tools");
+    if (!tools || !tools->as_array())
+        return false;
+    for (const auto& tool : *tools->as_array()) {
+        const auto* entry = tool.find("name");
+        if (entry && entry->as_string() && *entry->as_string() == name)
+            return true;
+    }
+    return false;
+}
+
 JsonValue response(const JsonValue& id, JsonValue result)
 {
     auto message = JsonValue::object();
@@ -478,6 +492,11 @@ std::optional<JsonValue> handle(const JsonValue& request)
     if (name == "tools/list")
         return response(*id, tool_list());
     if (name == "tools/call") {
+        const auto* tool = params.find("name");
+        if (!tool || !tool->as_string())
+            return error_response(*id, error_invalid_params, "tools/call needs a tool name");
+        if (!listed_tool(*tool->as_string()))
+            return error_response(*id, error_invalid_params, "unknown tool " + *tool->as_string());
         try {
             return response(*id, call_tool(params));
         } catch (const std::exception& error) {

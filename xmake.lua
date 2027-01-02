@@ -280,6 +280,19 @@ target("emulator_rootfs_install_test")
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
 
+target("emulator_mcp_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/mcp_test.cpp")
+    add_deps("emulator_session_client", "revenant-emulator")
+    add_tests("mcp")
+    on_test(function (target, opt)
+        local project = import("core.project.project")
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("mcp"),
+                       path.absolute(project.target("revenant-emulator"):targetfile())}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
+
 target("emulator_file_io_test")
     set_kind("binary")
     set_default(false)
