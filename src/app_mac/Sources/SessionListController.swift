@@ -17,6 +17,7 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
     var thumbnails: [String: NSImage] = [:]
     private var menus: [String: SessionMenu] = [:]
     private var sessions: [SessionInfo] = []
+    private var installing: [String: String] = [:]
     private var liveWindows: [String: LiveSessionController] = [:]
     private var newSessionController: NewSessionController?
     private var refreshing = false
@@ -92,7 +93,6 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
                let item = self.collection.item(at: IndexPath(item: index, section: 0)) as? SessionItem {
                 item.setImage(image, session: self.sessions[index])
             }
-            self.collection.collectionViewLayout?.invalidateLayout()
         }
 
         toolbarSource.target = self
@@ -107,7 +107,8 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
                                                name: NSWindow.didChangeOcclusionStateNotification, object: window)
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            self?.refresh()
+            guard let self, self.isVisible else { return }
+            self.refresh()
         }
     }
 
@@ -116,14 +117,21 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
     }
 
     @objc private func activityChanged(_ notification: Notification) {
-        guard let id = notification.userInfo?["session"] as? String,
-              let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        guard let id = notification.userInfo?["session"] as? String else { return }
         let text = notification.userInfo?["text"] as? String ?? ""
-        let cell = collection.item(at: IndexPath(item: index, section: 0)) as? SessionItem
-        cell?.setInstalling(text.isEmpty ? nil : text)
+        setInstalling(id, text.isEmpty ? nil : text)
+    }
+
+    private func setInstalling(_ id: String, _ text: String?) {
+        installing[id] = text
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        (collection.item(at: IndexPath(item: index, section: 0)) as? SessionItem)?.setInstalling(text)
     }
 
     @objc private func occlusionChanged(_ notification: Notification) {
+        if isVisible {
+            refresh()
+        }
         feed.update(sessions: sessions, visible: isVisible)
     }
 
@@ -147,7 +155,9 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         switch result {
         case .success(let records):
             let selected = selectedSession?.id
-            sessions = records.compactMap { SessionInfo($0) }
+            let listed = records.compactMap { SessionInfo($0) }
+            let changed = listed != sessions
+            sessions = listed
             for session in sessions where DeviceStateStore.shared.state(session.id) == nil {
                 DeviceStateStore.shared.refresh(session.id)
             }
@@ -158,9 +168,11 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
                 menus[session.id] = handler
                 handler.loadApplications { }
             }
-            collection.reloadData()
-            if let selected, let index = sessions.firstIndex(where: { $0.id == selected }) {
-                collection.selectItems(at: [IndexPath(item: index, section: 0)], scrollPosition: [])
+            if changed {
+                collection.reloadData()
+                if let selected, let index = sessions.firstIndex(where: { $0.id == selected }) {
+                    collection.selectItems(at: [IndexPath(item: index, section: 0)], scrollPosition: [])
+                }
             }
         case .failure(let error):
             Problem.present(error, in: window)
@@ -186,6 +198,7 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         if let cell = item as? SessionItem, sessions.indices.contains(indexPath.item) {
             let session = sessions[indexPath.item]
             cell.configure(session: session, image: thumbnails[session.id])
+            cell.setInstalling(installing[session.id])
             cell.onOpen = { [weak self] in self?.open(session) }
         }
         return item
@@ -243,8 +256,8 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
 
     private func dropPackages(_ urls: [URL], at index: IndexPath) {
         guard sessions.indices.contains(index.item) else { return }
-        let cell = collection.item(at: index) as? SessionItem
-        PackageDrop.handle(urls, into: sessions[index.item], in: window) { text in cell?.setInstalling(text) }
+        let session = sessions[index.item]
+        PackageDrop.handle(urls, into: session, in: window) { [weak self] text in self?.setInstalling(session.id, text) }
     }
 
     private func contextMenu(for event: NSEvent) -> NSMenu? {

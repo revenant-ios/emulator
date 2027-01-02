@@ -27,7 +27,7 @@ struct Defaults {
     }
 }
 
-struct SessionInfo {
+struct SessionInfo: Equatable {
     let id: String
     let pid: Int
     let label: String
