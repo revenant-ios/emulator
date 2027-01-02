@@ -18,7 +18,7 @@ enum Client {
         defer { rc_free(pointer) }
         let output = Data(String(cString: pointer).utf8)
         let reply = try JSONSerialization.jsonObject(with: output, options: [.fragmentsAllowed])
-        if let object = reply as? [String: Any], let message = object["error"] as? String {
+        if let object = reply as? [String: Any], let message = object["error"] as? String, !message.isEmpty {
             throw ClientError(message: message)
         }
         return reply
