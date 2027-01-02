@@ -149,6 +149,20 @@ JsonValue tool_list()
         entry["inputSchema"] = schema;
         tools.push_back(entry);
     }
+    auto apps = JsonValue::object();
+    apps["name"] = "list_apps";
+    apps["description"] = "the applications of a session, System and User: identifier, type, path, name and whether delete_app can remove it";
+    auto apps_schema = JsonValue::object();
+    apps_schema["type"] = "object";
+    auto apps_properties = JsonValue::object();
+    auto apps_session = JsonValue::object();
+    apps_session["type"] = "string";
+    apps_session["description"] = "session id, pid or label; optional when one session runs";
+    apps_properties["session"] = apps_session;
+    apps_schema["properties"] = apps_properties;
+    apps["inputSchema"] = apps_schema;
+    tools.push_back(apps);
+
     auto state = JsonValue::object();
     state["name"] = "device_state";
     state["description"] = "the application in front of a session, whether the device is locked and whether it has a passcode; an installer older than the one that reports state answers with an error";
@@ -212,6 +226,27 @@ JsonValue call_list_sessions()
         auto entry = emulator::protocol::session_record_to_json(session);
         entry["device_name"] = emulator::client::device_display_name(session.device);
         array.push_back(entry);
+    }
+    return text_content(array.dump(), false);
+}
+
+JsonValue call_list_apps(const JsonValue& arguments)
+{
+    const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+        session_argument(arguments));
+    if (!record)
+        throw ClientError { "no session matches; start one or pass session" };
+    auto array = JsonValue::array();
+    for (const auto* type : { "System", "User" }) {
+        for (const auto& application : emulator::client::installed_applications(*record, type, std::chrono::seconds { 60 })) {
+            auto entry = JsonValue::object();
+            entry["identifier"] = application.bundle_identifier;
+            entry["type"] = application.type;
+            entry["path"] = application.path;
+            entry["name"] = application.name;
+            entry["deletable"] = application.deletable;
+            array.push_back(entry);
+        }
     }
     return text_content(array.dump(), false);
 }
@@ -348,6 +383,8 @@ JsonValue call_tool(const JsonValue& params)
         return call_list_firmware();
     if (tool == "device_state")
         return call_device_state(arguments);
+    if (tool == "list_apps")
+        return call_list_apps(arguments);
     if (tool == "download_firmware")
         return call_download_firmware(arguments);
     if (tool == "start_session")

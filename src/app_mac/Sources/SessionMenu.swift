@@ -84,8 +84,8 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         add(menu, "Install App…", #selector(install(_:)))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(submenu(title: "Open App", action: #selector(openApp(_:)), includeUser: true, includeSystem: true))
-        if applications.contains(where: { ($0["type"] as? String) == "User" }) {
-            menu.addItem(submenu(title: "Delete App", action: #selector(deleteApp(_:)), includeUser: true, includeSystem: false))
+        if applications.contains(where: { ($0["deletable"] as? Bool) == true }) {
+            menu.addItem(deleteSubmenu())
         }
         if onDetails != nil {
             menu.addItem(NSMenuItem.separator())
@@ -127,6 +127,17 @@ final class SessionMenu: NSObject, NSMenuDelegate {
             let empty = NSMenuItem(title: "No Applications", action: nil, keyEquivalent: "")
             empty.isEnabled = false
             children.addItem(empty)
+        }
+        parent.submenu = children
+        return parent
+    }
+
+    private func deleteSubmenu() -> NSMenuItem {
+        let parent = NSMenuItem(title: "Delete App", action: nil, keyEquivalent: "")
+        let children = NSMenu(title: "Delete App")
+        let deletable = applications.filter { ($0["deletable"] as? Bool) == true }
+        for application in deletable.sorted(by: { name($0) < name($1) }) {
+            addApplication(children, application, #selector(deleteApp(_:)))
         }
         parent.submenu = children
         return parent

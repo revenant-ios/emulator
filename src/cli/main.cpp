@@ -471,13 +471,15 @@ int command_apps(const Arguments& arguments)
             entry["type"] = application.type;
             entry["path"] = application.path;
             entry["name"] = application.name;
+            entry["deletable"] = application.deletable;
             array.push_back(entry);
         }
         print_json(array);
         return exit_ok;
     }
     for (const auto& application : applications)
-        std::cout << application.bundle_identifier << '\t' << application.type << '\t' << application.path << '\t' << application.name << '\n';
+        std::cout << application.bundle_identifier << '\t' << application.type << '\t' << application.path << '\t' << application.name
+                  << '\t' << (application.deletable ? "deletable" : "not-deletable") << '\n';
     return exit_ok;
 }
 
@@ -628,7 +630,7 @@ void usage()
         "  launch BUNDLE-ID [--session SEL] [--timeout SECONDS]   launches an installed application through SpringBoard\n"
         "  quit-app BUNDLE-ID [--session SEL] [--timeout SECONDS]   quits a running application through SpringBoard\n"
         "  delete-app BUNDLE-ID [--session SEL] [--timeout SECONDS]   removes an installed user application through installd\n"
-        "  apps [--session SEL] [--timeout SECONDS]   the applications installd lists, System and User: identifier, type, path, name\n"
+        "  apps [--session SEL] [--timeout SECONDS]   the applications installd lists, System and User: identifier, type, path, name, deletable\n"
         "  device-state [--session SEL] [--timeout SECONDS] [--json]   the application in front, whether the device is locked, passcode\n"
         "  firmware list [--firmware-folder DIR] [--json]   the releases per device: downloaded, downloading or not_downloaded\n"
         "  firmware download DEVICE/RELEASE [--firmware-folder DIR] [--json]   downloads from Apple, checks and prepares one release\n"

@@ -70,6 +70,17 @@ int main(int argc, char** argv)
                 std::string answer = "status=ok\n";
                 if (body.find("kind=delete") != std::string::npos) {
                     answer = "status=error\nerror=SpringBoard refused the deletion\n";
+                } else if (body.find("kind=apps") != std::string::npos) {
+                    const auto listing = body.find("application-type=System") != std::string::npos
+                        ? std::string { "com.apple.mobilesafari\t/Applications/MobileSafari.app\tSafari\tno\n"
+                                        "org.example.installed\t/Applications/Installed.app\tInstalled\tyes\n"
+                                        "org.example.old\t/Applications/Old.app\tOld\n" }
+                        : std::string { "org.example.user\t/Applications/User.app\tUser\tyes\n" };
+                    std::ofstream apps { base.string() + ".apps", std::ios::binary };
+                    apps << listing;
+                    apps.close();
+                    answer = "status=ok\ndetail=2 applications; output=/private/var/revenant/install/requests/" +
+                        entry.path().stem().string() + ".apps\n";
                 } else if (body.find("kind=state") != std::string::npos && older_guest) {
                     answer = "status=failed\nerror=unknown request kind 'state'\n";
                 } else if (body.find("kind=state") != std::string::npos) {
@@ -117,6 +128,14 @@ int main(int argc, char** argv)
     older_guest = true;
     const auto unsupported = emulator::client::device_state(session, std::chrono::seconds { 10 });
     CHECK(!unsupported.has_value());
+
+    const auto system = emulator::client::installed_applications(session, "System", std::chrono::seconds { 10 });
+    CHECK(system.size() == 3);
+    CHECK(system.size() == 3 && system[0].bundle_identifier == "com.apple.mobilesafari" && !system[0].deletable);
+    CHECK(system.size() == 3 && system[1].bundle_identifier == "org.example.installed" && system[1].deletable);
+    CHECK(system.size() == 3 && system[2].bundle_identifier == "org.example.old" && !system[2].deletable);
+    const auto user = emulator::client::installed_applications(session, "User", std::chrono::seconds { 10 });
+    CHECK(user.size() == 1 && user[0].deletable);
     CHECK(std::distance(std::filesystem::directory_iterator { requests }, std::filesystem::directory_iterator { }) == 0);
 
     running = false;

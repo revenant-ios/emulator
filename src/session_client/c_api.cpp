@@ -299,6 +299,7 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
                 entry["type"] = application.type;
                 entry["path"] = application.path;
                 entry["name"] = application.name;
+                entry["deletable"] = application.deletable;
                 list.push_back(entry);
             }
         }

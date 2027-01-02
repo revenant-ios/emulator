@@ -1497,6 +1497,7 @@ std::vector<InstalledApplication> installed_applications(const SessionRecord& se
         application.type = type;
         application.path = columns[1];
         application.name = columns.size() > 2 ? columns[2] : columns[0];
+        application.deletable = columns.size() > 3 ? columns[3] == "yes" : type == "User";
         applications.push_back(application);
     }
     return applications;

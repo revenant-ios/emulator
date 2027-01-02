@@ -131,6 +131,7 @@ struct InstalledApplication {
     std::string type;
     std::string path;
     std::string name;
+    bool deletable { false };
 };
 
 [[nodiscard]] std::vector<InstalledApplication> installed_applications(const SessionRecord& session,
