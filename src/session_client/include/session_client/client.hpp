@@ -115,6 +115,7 @@ struct GuestAnswer {
     bool ok { false };
     std::vector<std::string> details;
     std::string error;
+    std::string output;
 };
 
 struct InstallResult {
@@ -142,6 +143,14 @@ struct InstalledApplication {
     std::chrono::milliseconds timeout);
 [[nodiscard]] GuestAnswer delete_application(const SessionRecord& session, std::string_view bundle_identifier,
     std::chrono::milliseconds timeout);
+
+struct DeviceState {
+    std::string front;
+    bool locked { false };
+    bool passcode { false };
+};
+
+[[nodiscard]] std::optional<DeviceState> device_state(const SessionRecord& session, std::chrono::milliseconds timeout);
 
 enum class FirmwareState { NotDownloaded, Downloading, Installed };
 

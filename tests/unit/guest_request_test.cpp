@@ -53,6 +53,7 @@ int main(int argc, char** argv)
     session.run_folder = run.string();
 
     std::atomic<bool> running { true };
+    std::atomic<bool> older_guest { false };
     std::thread guest { [&] {
         int served = 0;
         std::set<std::string> answered;
@@ -62,15 +63,26 @@ int main(int argc, char** argv)
                     continue;
                 answered.insert(entry.path().string());
                 const auto body = read_text(entry.path());
-                const auto result = entry.path().parent_path() / (entry.path().stem().string() + ".result");
+                const auto base = entry.path().parent_path() / entry.path().stem();
                 std::ofstream seen { root / ("seen-" + std::to_string(served++) + ".txt"), std::ios::binary };
                 seen << body;
                 seen.close();
-                std::ofstream output { result, std::ios::binary };
-                if (body.find("kind=delete") != std::string::npos)
-                    output << "status=error\nerror=SpringBoard refused the deletion\n";
-                else
-                    output << "status=ok\n";
+                std::string answer = "status=ok\n";
+                if (body.find("kind=delete") != std::string::npos) {
+                    answer = "status=error\nerror=SpringBoard refused the deletion\n";
+                } else if (body.find("kind=state") != std::string::npos && older_guest) {
+                    answer = "status=failed\nerror=unknown request kind 'state'\n";
+                } else if (body.find("kind=state") != std::string::npos) {
+                    std::ofstream state { base.string() + ".state", std::ios::binary };
+                    state << "front=com.apple.mobilesafari\nlocked=yes\npasscode=no\n";
+                    state.close();
+                    answer = "status=ok\ndetail=state output=" + base.string() + ".state\n";
+                }
+                const auto temporary = base.string() + ".result.tmp";
+                std::ofstream output { temporary, std::ios::binary };
+                output << answer;
+                output.close();
+                std::filesystem::rename(temporary, base.string() + ".result");
             }
             std::this_thread::sleep_for(std::chrono::milliseconds { 20 });
         }
@@ -92,6 +104,19 @@ int main(int argc, char** argv)
         refused = true;
     }
     CHECK(refused);
+
+    const auto state = emulator::client::device_state(session, std::chrono::seconds { 10 });
+    CHECK(state.has_value());
+    CHECK(state && state->front == "com.apple.mobilesafari");
+    CHECK(state && state->locked);
+    CHECK(state && !state->passcode);
+    CHECK(read_text(root / "seen-2.txt") == "kind=state\n");
+    CHECK(std::distance(std::filesystem::directory_iterator { requests }, std::filesystem::directory_iterator { }) == 0);
+
+    older_guest = true;
+    const auto unsupported = emulator::client::device_state(session, std::chrono::seconds { 10 });
+    CHECK(!unsupported.has_value());
+    CHECK(std::distance(std::filesystem::directory_iterator { requests }, std::filesystem::directory_iterator { }) == 0);
 
     running = false;
     guest.join();

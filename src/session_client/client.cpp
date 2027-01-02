@@ -933,13 +933,15 @@ namespace {
         return fields;
     }
 
-    GuestAnswer ask_guest(const SessionRecord& session, const std::string& body, std::chrono::milliseconds timeout)
+    GuestAnswer ask_guest(const SessionRecord& session, const std::string& body, std::chrono::milliseconds timeout,
+        std::string_view output_suffix = { })
     {
         const auto requests = install_folder_of(session) / "requests";
         const auto token = random_token();
         const auto request = requests / (token + ".request");
         const auto results = requests / (token + ".result");
         const auto temporary = requests / (token + ".request.tmp");
+        const auto output = requests / (token + std::string { output_suffix });
         {
             protocol::write_file_checked(temporary, body);
         }
@@ -963,6 +965,10 @@ namespace {
         if (!field("detail").empty())
             answer.details = split_on(field("detail"), " | ");
         std::error_code ignored;
+        if (!output_suffix.empty() && std::filesystem::exists(output)) {
+            answer.output = read_file_text(output);
+            std::filesystem::remove(output, ignored);
+        }
         std::filesystem::remove(request, ignored);
         std::filesystem::remove(results, ignored);
         return answer;
@@ -1385,6 +1391,26 @@ GuestAnswer delete_application(const SessionRecord& session, std::string_view bu
 {
     check_control_text("bundle identifier", bundle_identifier);
     return ask_guest(session, "kind=delete\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
+}
+
+std::optional<DeviceState> device_state(const SessionRecord& session, std::chrono::milliseconds timeout)
+{
+    const auto answer = ask_guest(session, "kind=state\n", timeout, ".state");
+    if (!answer.ok) {
+        if (answer.error == "unknown request kind 'state'")
+            return std::nullopt;
+        throw ClientError { answer.error.empty() ? "the guest did not report the device state" : answer.error };
+    }
+    const auto fields = result_fields(answer.output);
+    const auto field = [&fields](const std::string& key) {
+        const auto found = fields.find(key);
+        return found == fields.end() ? std::string { } : found->second;
+    };
+    DeviceState state;
+    state.front = field("front");
+    state.locked = field("locked") == "yes";
+    state.passcode = field("passcode") == "yes";
+    return state;
 }
 
 std::vector<InstalledApplication> installed_applications(const SessionRecord& session, std::string_view application_type,

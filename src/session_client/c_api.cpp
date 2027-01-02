@@ -321,6 +321,21 @@ JsonValue dispatch(const std::string& function, const JsonValue& arguments)
         object["error"] = answer.error;
         return object;
     }
+    if (function == "device_state") {
+        const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+            text_argument(arguments, "session"));
+        if (!record)
+            throw std::invalid_argument { "no session matches" };
+        const auto state = emulator::client::device_state(*record, milliseconds_argument(arguments, "timeout_ms", 10000));
+        auto object = JsonValue::object();
+        object["supported"] = state.has_value();
+        if (state) {
+            object["front"] = state->front;
+            object["locked"] = state->locked;
+            object["passcode"] = state->passcode;
+        }
+        return object;
+    }
     if (function == "install") {
         const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
             text_argument(arguments, "session"));
