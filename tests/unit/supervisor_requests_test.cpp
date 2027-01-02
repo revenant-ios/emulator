@@ -215,6 +215,22 @@ int main(int argc, char** argv)
         CHECK(id_of(tap) == "5");
         CHECK(ok_of(tap));
         CHECK(records_contain(tap, "[control] echo tap 1 2"));
+        wire.send("{\"id\":6,\"command\":\"log abc\"}\n");
+        const auto bad_log = wire.reply();
+        CHECK(id_of(bad_log) == "6");
+        CHECK(!ok_of(bad_log));
+        wire.send("{\"id\":7,\"command\":\"subscribe frames x 5x\"}\n");
+        const auto bad_rate = wire.reply();
+        CHECK(id_of(bad_rate) == "7");
+        CHECK(!ok_of(bad_rate));
+        wire.send("{\"id\":8,\"command\":\"subscribe frames x 99999999999999999999999999\"}\n");
+        const auto overflow_rate = wire.reply();
+        CHECK(id_of(overflow_rate) == "8");
+        CHECK(!ok_of(overflow_rate));
+        wire.send("{\"id\":9,\"command\":\"log 2\"}\n");
+        const auto log = wire.reply();
+        CHECK(id_of(log) == "9");
+        CHECK(ok_of(log));
         auto connection = emulator::client::Connection::open(records.front().socket, std::chrono::seconds { 5 });
         bool refused = false;
         try {

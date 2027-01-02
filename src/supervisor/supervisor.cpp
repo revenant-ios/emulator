@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <climits>
 #include <cstdint>
@@ -116,6 +117,15 @@ int listen_on(const std::filesystem::path& path)
     nonblocking(descriptor);
     close_on_exec(descriptor);
     return descriptor;
+}
+
+std::optional<std::uint64_t> parse_decimal(std::string_view text)
+{
+    std::uint64_t value = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc { } || end != text.data() + text.size() || text.empty())
+        return std::nullopt;
+    return value;
 }
 
 bool has_control_character(std::string_view text)
@@ -552,6 +562,12 @@ private:
         }
     }
 
+    static std::string request_id_of(const std::string& line)
+    {
+        const auto request = JsonValue::parse(line);
+        return request && request->find("id") ? request->find("id")->dump() : std::string { "null" };
+    }
+
     void process_request(std::uint64_t id, const std::string& line)
     {
         auto request = JsonValue::parse(line);
@@ -575,8 +591,14 @@ private:
         }
         if (verb == "log") {
             std::size_t count = 100;
-            if (!topic.empty())
-                count = std::min<std::size_t>(std::stoul(topic), recent_record_capacity);
+            if (!topic.empty()) {
+                const auto requested = parse_decimal(topic);
+                if (!requested) {
+                    send_reply(id, request_id, false, "log takes a record count from 0 to 512", {});
+                    return;
+                }
+                count = static_cast<std::size_t>(std::min<std::uint64_t>(*requested, recent_record_capacity));
+            }
             std::vector<std::string> records;
             const auto take = std::min(count, recent_.size());
             records.assign(recent_.end() - static_cast<std::ptrdiff_t>(take), recent_.end());
@@ -626,11 +648,12 @@ private:
             words >> verb >> name >> rate_text;
             std::size_t rate = 5;
             if (!rate_text.empty()) {
-                rate = std::stoul(rate_text);
-                if (rate == 0 || rate > maximum_frame_rate) {
+                const auto requested = parse_decimal(rate_text);
+                if (!requested || *requested == 0 || *requested > maximum_frame_rate) {
                     send_reply(id, request_id, false, "frame rate must be between 1 and 30 per second", {});
                     return;
                 }
+                rate = static_cast<std::size_t>(*requested);
             }
             client.frame_rate = on ? rate : 0;
             client.next_frame = Clock::now();
@@ -800,7 +823,7 @@ private:
             try {
                 process_request(id, line);
             } catch (const std::exception& error) {
-                send_reply(id, "null", false, error.what(), {});
+                send_reply(id, request_id_of(line), false, error.what(), {});
             }
             if (!clients_.contains(id))
                 return;
