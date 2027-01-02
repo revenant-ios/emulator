@@ -42,6 +42,13 @@ void script(const std::filesystem::path& file, const std::string& body)
         std::filesystem::perms::group_exec | std::filesystem::perms::others_read | std::filesystem::perms::others_exec);
 }
 
+std::filesystem::path sessions_folder_of()
+{
+    const auto short_folder = std::filesystem::path { std::getenv("HOME") } / "Library" / "Caches" / "Revenant" /
+        ("launch-test-" + std::to_string(::getpid()));
+    return short_folder / "sessions";
+}
+
 emulator::client::LaunchOptions options_for(const std::filesystem::path& root, const std::filesystem::path& supervisor)
 {
     emulator::client::LaunchOptions options;
@@ -51,7 +58,7 @@ emulator::client::LaunchOptions options_for(const std::filesystem::path& root, c
     options.release = "6.1.3";
     options.firmware_rootfs = root / "firmware";
     options.runs_folder = root / "runs";
-    options.sessions_folder = root / "sessions";
+    options.sessions_folder = sessions_folder_of();
     options.cache_folder = root / "cache";
     options.installer_program = root / "no-installer";
     return options;
@@ -161,6 +168,7 @@ int main(int argc, char** argv)
         (session_log.st_mode & 0777) == 0600);
     std::error_code ignored;
     std::filesystem::remove_all(supervisor_folder, ignored);
+    std::filesystem::remove_all(sessions_folder_of().parent_path(), ignored);
 
     if (failures == 0)
         std::printf("LAUNCH_TEST passed\n");
