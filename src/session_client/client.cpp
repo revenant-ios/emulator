@@ -1171,6 +1171,8 @@ namespace {
         const auto name = app.display_name;
         if (app.bundle_identifier.empty() || app.executable_name.empty())
             throw RefusedError { bundle.filename().string() + " has no CFBundleIdentifier or CFBundleExecutable, so it is not an application" };
+        if (!plain_file_name(app.executable_name))
+            throw RefusedError { name + " names as its executable " + app.executable_name + ", which is not one plain file name, so it is refused" };
         if (!app.slices)
             throw RefusedError { name + " has no readable Mach-O executable, so it is refused" };
         bool encrypted = false;

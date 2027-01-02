@@ -57,6 +57,7 @@ struct ArchiveMember {
 };
 
 [[nodiscard]] std::vector<ArchiveMember> ar_members(const std::filesystem::path& archive);
+[[nodiscard]] bool plain_file_name(std::string_view name);
 [[nodiscard]] std::string encrypted_app_refusal(std::string_view name);
 void refuse_unsafe_tree(const std::filesystem::path& folder);
 void check_deb_data_archive(const std::filesystem::path& archive);

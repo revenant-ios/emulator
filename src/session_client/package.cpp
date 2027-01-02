@@ -98,6 +98,19 @@ namespace {
 
 }
 
+bool plain_file_name(std::string_view name)
+{
+    if (name.empty() || name == "." || name == "..")
+        return false;
+    for (const auto character : name) {
+        const auto byte = static_cast<unsigned char>(character);
+        if (byte < 0x20U || byte == 0x7fU || character == '/' || character == '\\' || character == '*' ||
+            character == '?' || character == '[')
+            return false;
+    }
+    return true;
+}
+
 std::optional<std::vector<MachOSlice>> macho_slices(const std::vector<std::uint8_t>& bytes)
 {
     if (bytes.size() < 8)
@@ -216,20 +229,19 @@ ApplicationInfo application_info(const std::filesystem::path& bundle)
     info.version = plist_value(plist, "CFBundleShortVersionString");
     info.minimum_os = plist_value(plist, "MinimumOSVersion");
     info.executable_name = plist_value(plist, "CFBundleExecutable");
-    if (!info.executable_name.empty()) {
+    if (plain_file_name(info.executable_name)) {
         info.executable = bundle / info.executable_name;
         info.slices = executable_slices(info.executable);
     }
     return info;
 }
 
-PackageInfo inspect_package(const std::filesystem::path& package)
-{
-    PackageInfo info;
-    const auto extension = package.extension().string();
-    if (std::filesystem::is_directory(package) && extension == ".app") {
-        info.kind = PackageKind::Application;
-        const auto application = application_info(package);
+namespace {
+
+    PackageInfo package_of(const ApplicationInfo& application, PackageKind kind)
+    {
+        PackageInfo info;
+        info.kind = kind;
         if (application.bundle_identifier.empty() || application.executable_name.empty())
             return info;
         info.bundle_identifier = application.bundle_identifier;
@@ -242,6 +254,16 @@ PackageInfo inspect_package(const std::filesystem::path& package)
             info.encrypted = any;
         }
         return info;
+    }
+
+}
+
+PackageInfo inspect_package(const std::filesystem::path& package)
+{
+    PackageInfo info;
+    const auto extension = package.extension().string();
+    if (std::filesystem::is_directory(package) && extension == ".app") {
+        return package_of(application_info(package), PackageKind::Application);
     }
     if (std::filesystem::is_regular_file(package) && extension == ".ipa") {
         info.kind = PackageKind::Ipa;
@@ -273,24 +295,22 @@ PackageInfo inspect_package(const std::filesystem::path& package)
         std::filesystem::remove_all(folder, ignored);
         auto bundle_name = application_member.substr(std::string { "Payload/" }.size());
         bundle_name.pop_back();
+        if (!plain_file_name(bundle_name))
+            return info;
         const auto bundle = folder / bundle_name;
         std::filesystem::create_directories(bundle);
         {
             std::ofstream output { bundle / "Info.plist", std::ios::binary };
             output << *plist_bytes;
         }
-        const auto executable = plist_value(bundle / "Info.plist", "CFBundleExecutable");
-        if (!executable.empty()) {
-            if (const auto head = member_prefix(package, application_member + executable, 16U * 1024U * 1024U)) {
-                std::ofstream output { bundle / executable, std::ios::binary };
-                output << *head;
+        auto application = application_info(bundle);
+        if (plain_file_name(application.executable_name)) {
+            if (const auto head = member_prefix(package, application_member + application.executable_name, 16U * 1024U * 1024U)) {
+                application.slices = macho_slices(std::vector<std::uint8_t> { head->begin(), head->end() });
             }
         }
-        auto inner = inspect_package(bundle);
-        inner.kind = PackageKind::Ipa;
-        info = inner;
         std::filesystem::remove_all(folder, ignored);
-        return info;
+        return package_of(application, PackageKind::Ipa);
     }
     if (std::filesystem::is_regular_file(package)) {
         std::ifstream input { package, std::ios::binary };
