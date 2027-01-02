@@ -10,7 +10,9 @@
 #include <algorithm>
 #include <set>
 #include <cerrno>
+#include <charconv>
 #include <cmath>
+#include <ctime>
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
@@ -1069,15 +1071,46 @@ namespace {
         return root;
     }
 
+    bool is_request_token(std::string_view token)
+    {
+        return token.size() == 8U && token.find_first_not_of("0123456789abcdef") == std::string_view::npos;
+    }
+
     void remove_orphaned_answers(const RootFolder& root, const std::string& requests)
     {
+        constexpr std::time_t stale_temporary_seconds = 600;
+        const auto now = static_cast<std::time_t>(std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
         const auto names = root.list(requests);
+        const auto present = [&names](const std::string& name) {
+            return std::find(names.begin(), names.end(), name) != names.end();
+        };
         for (const auto& name : names) {
-            if (!name.ends_with(".result"))
+            const auto token = name.substr(0, name.find('.'));
+            if (!is_request_token(token) || name == token)
                 continue;
-            const auto base = name.substr(0, name.size() - std::string_view { ".result" }.size());
-            if (std::find(names.begin(), names.end(), base + ".request") == names.end())
-                root.remove(requests + "/" + name);
+            const auto path = requests + "/" + name;
+            if (name == token + ".request") {
+                const auto text = root.read_file(path);
+                const auto fields = result_fields(text.value_or(std::string { }));
+                const auto deadline = fields.find("deadline");
+                if (deadline == fields.end())
+                    continue;
+                std::time_t expires = 0;
+                const auto [end, error] = std::from_chars(deadline->second.data(), deadline->second.data() + deadline->second.size(), expires);
+                if (error != std::errc { } || end != deadline->second.data() + deadline->second.size() || expires >= now)
+                    continue;
+                root.remove(path);
+                continue;
+            }
+            if (present(token + ".request"))
+                continue;
+            if (name.ends_with(".tmp")) {
+                const auto status = root.lstat(path);
+                if (!status || now - status->st_mtime < stale_temporary_seconds)
+                    continue;
+            }
+            root.remove(path);
         }
     }
 
@@ -1092,7 +1125,9 @@ namespace {
         const auto results = requests + "/" + token + ".result";
         const auto temporary = requests + "/" + token + ".request.tmp";
         const auto output = requests + "/" + token + std::string { output_suffix };
-        root.write_file(temporary, body);
+        const auto expires_at = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch() + timeout).count();
+        root.write_file(temporary, body + "deadline=" + std::to_string(expires_at) + "\n");
         root.rename(temporary, request);
         const auto deadline = Clock::now() + timeout;
         while (!root.lstat(results) && Clock::now() < deadline)

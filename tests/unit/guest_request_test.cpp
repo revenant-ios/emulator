@@ -34,6 +34,14 @@ std::string read_text(const std::filesystem::path& file)
     return { std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> { } };
 }
 
+std::string without_deadline(std::string text)
+{
+    const auto start = text.find("deadline=");
+    if (start != std::string::npos)
+        text.erase(start, text.find('\n', start) - start + 1U);
+    return text;
+}
+
 }
 
 int main(int argc, char** argv)
@@ -103,13 +111,13 @@ int main(int argc, char** argv)
 
     const auto quit = emulator::client::quit_application(session, "org.example.demo", std::chrono::seconds { 10 });
     CHECK(quit.ok);
-    CHECK(read_text(root / "seen-0.txt") == "kind=state\n");
-    CHECK(read_text(root / "seen-1.txt") == "kind=quit\nidentifier=org.example.demo\n");
+    CHECK(without_deadline(read_text(root / "seen-0.txt")) == "kind=state\n");
+    CHECK(without_deadline(read_text(root / "seen-1.txt")) == "kind=quit\nidentifier=org.example.demo\n");
 
     const auto deleted = emulator::client::delete_application(session, "org.example.demo", std::chrono::seconds { 10 });
     CHECK(!deleted.ok);
     CHECK(deleted.error == "SpringBoard refused the deletion");
-    CHECK(read_text(root / "seen-3.txt") == "kind=delete\nidentifier=org.example.demo\n");
+    CHECK(without_deadline(read_text(root / "seen-3.txt")) == "kind=delete\nidentifier=org.example.demo\n");
 
     bool refused = false;
     try {
@@ -124,7 +132,7 @@ int main(int argc, char** argv)
     CHECK(state && state->front == "com.apple.mobilesafari");
     CHECK(state && state->locked);
     CHECK(state && !state->passcode);
-    CHECK(read_text(root / "seen-4.txt") == "kind=state\n");
+    CHECK(without_deadline(read_text(root / "seen-4.txt")) == "kind=state\n");
     CHECK(std::distance(std::filesystem::directory_iterator { requests }, std::filesystem::directory_iterator { }) == 0);
 
     older_guest = true;
@@ -168,6 +176,22 @@ int main(int argc, char** argv)
     CHECK(deb_timed_out);
     CHECK(std::distance(std::filesystem::directory_iterator { rootfs_deb / "private" / "var" / "revenant" / "install" / "staging" },
         std::filesystem::directory_iterator { }) == 0);
+
+    const auto now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    { std::ofstream { requests / "deadf00d.result" } << "status=ok\n"; }
+    { std::ofstream { requests / "deadf00d.apps" } << "x\n"; }
+    { std::ofstream { requests / "deadbee1.request" } << "kind=quit\nidentifier=org.example.silent\ndeadline=1\n"; }
+    { std::ofstream { requests / "feedface.request" } << "kind=quit\nidentifier=org.example.silent\ndeadline=" + std::to_string(now + 3600) + "\n"; }
+    { std::ofstream { requests / "cafe0001.request.tmp" } << "kind=quit\n"; }
+    const auto swept = emulator::client::installed_applications(session, "System", std::chrono::seconds { 10 });
+    CHECK(swept.size() == 3);
+    CHECK(!std::filesystem::exists(requests / "deadf00d.result"));
+    CHECK(!std::filesystem::exists(requests / "deadf00d.apps"));
+    CHECK(!std::filesystem::exists(requests / "deadbee1.request"));
+    CHECK(std::filesystem::exists(requests / "feedface.request"));
+    CHECK(std::filesystem::exists(requests / "cafe0001.request.tmp"));
+    std::filesystem::remove(requests / "feedface.request");
+    std::filesystem::remove(requests / "cafe0001.request.tmp");
 
     running = false;
     guest.join();
