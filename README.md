@@ -14,7 +14,7 @@ xmake build -P . emulator
 xmake test -P .
 ```
 
-Requirements, options and how to boot a root filesystem are in [build, run and test](docs/guides/build-and-test.md). Every document is listed in [the documentation index](docs/README.md). Revenant, [github.com/revenant-ios/revenant](https://github.com/revenant-ios/revenant), runs this repository as its package `emulator` for `xmake emulate`; the commit it pins is in the toolchain's `packages/e/emulator/xmake.lua`.
+Requirements, options and how to boot a root filesystem are in [build, run and test](docs/guides/build-and-test.md). How the app and the command line treat a lost connection, the download states and the exit codes of `log --follow` are in [sessions](docs/reference/sessions.md). Every document is listed in [the documentation index](docs/README.md). Revenant, [github.com/revenant-ios/revenant](https://github.com/revenant-ios/revenant), runs this repository as its package `emulator` for `xmake emulate`; the commit it pins is in the toolchain's `packages/e/emulator/xmake.lua`.
 
 ## Origin
 
