@@ -148,6 +148,9 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         case .success(let records):
             let selected = selectedSession?.id
             sessions = records.compactMap { SessionInfo($0) }
+            for session in sessions where DeviceStateStore.shared.state(session.id) == nil {
+                DeviceStateStore.shared.refresh(session.id)
+            }
             for session in sessions where menus[session.id] == nil {
                 let handler = SessionMenu(session: session, window: window,
                     onOpen: { [weak self] in self?.open(session) },
