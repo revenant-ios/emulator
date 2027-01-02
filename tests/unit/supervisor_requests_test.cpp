@@ -13,6 +13,7 @@
 #include <spawn.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -51,7 +52,7 @@ void script(const std::filesystem::path& file, const std::string& body)
 
 class Wire {
 public:
-    explicit Wire(const std::filesystem::path& socket_path)
+    explicit Wire(const std::filesystem::path& socket_path) : socket_path_ { socket_path }
     {
         descriptor_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
         sockaddr_un address { };
@@ -77,10 +78,18 @@ public:
     Wire& operator=(const Wire&) = delete;
 
     [[nodiscard]] bool connected() const { return connected_; }
+    [[nodiscard]] const std::filesystem::path& socket_path() const { return socket_path_; }
 
-    void send(const std::string& bytes)
+    bool send(const std::string& bytes)
     {
-        ::send(descriptor_, bytes.data(), bytes.size(), 0);
+        std::size_t sent_total = 0;
+        while (sent_total < bytes.size()) {
+            const auto sent = ::send(descriptor_, bytes.data() + sent_total, bytes.size() - sent_total, 0);
+            if (sent <= 0)
+                return false;
+            sent_total += static_cast<std::size_t>(sent);
+        }
+        return true;
     }
 
     std::optional<JsonValue> next_message()
@@ -125,6 +134,7 @@ private:
         }
     }
 
+    std::filesystem::path socket_path_;
     int descriptor_ { -1 };
     bool connected_ { false };
     std::string buffer_;
@@ -231,6 +241,27 @@ int main(int argc, char** argv)
         const auto log = wire.reply();
         CHECK(id_of(log) == "9");
         CHECK(ok_of(log));
+        std::atomic<bool> dropped { false };
+        std::thread flood { [&] {
+            Wire flooder { records.front().socket };
+            const std::string chunk(4096, 'x');
+            const auto stop = std::chrono::steady_clock::now() + std::chrono::seconds { 3 };
+            while (std::chrono::steady_clock::now() < stop) {
+                if (!flooder.send(chunk)) {
+                    dropped = true;
+                    break;
+                }
+            }
+        } };
+        std::this_thread::sleep_for(std::chrono::milliseconds { 500 });
+        Wire third { records.front().socket };
+        CHECK(third.connected());
+        CHECK(third.send("{\"id\":10,\"command\":\"status\"}\n"));
+        const auto during_flood = third.reply();
+        CHECK(id_of(during_flood) == "10");
+        CHECK(ok_of(during_flood));
+        flood.join();
+        CHECK(dropped.load());
         auto connection = emulator::client::Connection::open(records.front().socket, std::chrono::seconds { 5 });
         bool refused = false;
         try {

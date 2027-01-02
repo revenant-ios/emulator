@@ -803,19 +803,14 @@ private:
     {
         auto& client = clients_.at(id);
         char bytes[4096];
-        while (true) {
-            const auto received = ::read(client.descriptor, bytes, sizeof(bytes));
-            if (received > 0) {
-                client.input.append(bytes, static_cast<std::size_t>(received));
-                if (static_cast<std::size_t>(received) < sizeof(bytes))
-                    break;
-                continue;
-            }
-            if (received < 0 && (errno == EAGAIN || errno == EINTR))
-                break;
+        const auto received = ::read(client.descriptor, bytes, sizeof(bytes));
+        if (received < 0 && (errno == EAGAIN || errno == EINTR))
+            return;
+        if (received <= 0) {
             drop(id);
             return;
         }
+        client.input.append(bytes, static_cast<std::size_t>(received));
         std::size_t newline = 0;
         while ((newline = clients_.at(id).input.find('\n')) != std::string::npos) {
             auto line = clients_.at(id).input.substr(0, newline);
