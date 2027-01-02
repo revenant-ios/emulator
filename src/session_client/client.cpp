@@ -1372,6 +1372,8 @@ InstallResult install_package(const SessionRecord& session, const std::filesyste
                 if (bundle == package)
                     throw RefusedError { package.filename().string() + " has no application in its Payload folder" };
             }
+            if (result.package.kind == PackageKind::Application)
+                refuse_unsafe_tree(bundle);
             install_bundle(session, bundle, result, timeout);
         }
     } catch (...) {

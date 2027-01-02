@@ -120,6 +120,8 @@ int main(int argc, char** argv)
     std::filesystem::create_symlink(outside / "macho", linked / "Demo");
     CHECK(install_refused(session, linked));
     CHECK(mode_of(outside / "macho") == 0600);
+    CHECK(!std::filesystem::exists(outside_applications / "Link.app"));
+    CHECK(!std::filesystem::exists(rootfs / outside_applications.relative_path() / "Link.app"));
 
     if (failures == 0)
         std::printf("ROOTFS_INSTALL_TEST passed\n");
