@@ -374,10 +374,8 @@ final class NewSessionController: NSWindowController {
     }
 
     @objc private func downloadFailed(_ notification: Notification) {
-        let title = notification.userInfo?["title"] as? String ?? ""
-        let reason = notification.userInfo?["reason"] as? String ?? ""
-        statusLabel.stringValue = "Download failed. \(reason)"
-        statusLabel.toolTip = "\(title) \(reason)"
+        statusLabel.stringValue = "Download failed."
+        FirmwareDownloads.present(notification, in: window)
     }
 
     @objc private func cancel(_ sender: Any?) {
