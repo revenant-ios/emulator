@@ -637,8 +637,12 @@ JsonValue execute(Connection& connection, std::string_view operation, const Json
                             std::to_string(timeout_ms.count()) + " ms" };
     }
     JsonValue reply;
-    for (const auto& command : commands)
+    for (const auto& command : commands) {
         reply = connection.request(command, timeout);
+        const auto* ok = reply.find("ok");
+        if (!ok || ok->as_bool() != true)
+            return reply;
+    }
     if (spec.name == "screenshot" && reply.find("ok") && reply.find("ok")->as_bool() == true)
         reply["path"] = *arguments.find("path")->as_string();
     return reply;

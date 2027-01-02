@@ -20,6 +20,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <thread>
@@ -177,11 +178,14 @@ int main(int argc, char** argv)
     std::filesystem::remove_all(root);
     std::filesystem::create_directories(root);
     const auto stub = root / "stub-emulator";
+    const auto commands_log = root / "commands.log";
     script(stub, "echo '[control] ready; use help for commands'\n"
         "while IFS= read -r line; do\n"
+        "  echo \"$line\" >> '" + commands_log.string() + "'\n"
         "  case \"$line\" in\n"
         "    quit) echo '[control] quit requested'; exit 0 ;;\n"
         "    status) echo '[control] status frame=1' ;;\n"
+        "    'button home down') echo '[control] error: button refused' ;;\n"
         "    *) echo \"[control] echo $line\" ;;\n"
         "  esac\n"
         "done\n");
@@ -271,6 +275,16 @@ int main(int argc, char** argv)
         }
         CHECK(refused);
         CHECK(ok_of(std::optional<JsonValue> { connection->request("status", std::chrono::seconds { 5 }) }));
+        JsonValue button = JsonValue::object();
+        button["button"] = "home";
+        const auto pressed = emulator::client::execute(*connection, "button", button, std::chrono::seconds { 5 });
+        CHECK(!ok_of(std::optional<JsonValue> { pressed }));
+        const auto* error = pressed.find("error");
+        CHECK(error && error->as_string() && *error->as_string() == "button refused");
+        std::ifstream log_input { commands_log };
+        std::string sent { std::istreambuf_iterator<char> { log_input }, std::istreambuf_iterator<char> { } };
+        CHECK(sent.find("button home down\n") != std::string::npos);
+        CHECK(sent.find("button home up") == std::string::npos);
     }
     ::kill(supervised, SIGTERM);
     int status = 0;
