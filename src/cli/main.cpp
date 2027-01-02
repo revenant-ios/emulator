@@ -10,9 +10,13 @@
 #include "session_client/package.hpp"
 #include "session_protocol/session_registry.hpp"
 
+#include <cerrno>
+#include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -92,12 +96,42 @@ Arguments parse_arguments(int argc, char** argv, int first)
     return result;
 }
 
+std::optional<double> parse_number(const std::string& text)
+{
+    if (text.empty() || std::isspace(static_cast<unsigned char>(text.front())))
+        return std::nullopt;
+    char* end = nullptr;
+    const auto value = std::strtod(text.c_str(), &end);
+    if (end != text.c_str() + text.size() || !std::isfinite(value))
+        return std::nullopt;
+    return value;
+}
+
+double number_argument(const std::string& name, const std::string& text, double minimum, double maximum)
+{
+    const auto value = parse_number(text);
+    if (!value || *value < minimum || *value > maximum) {
+        throw UsageError { name + " must be a number from " + std::to_string(minimum) + " to " + std::to_string(maximum) +
+            ", not " + text };
+    }
+    return *value;
+}
+
+std::int64_t integer_argument(const std::string& name, const std::string& text, std::int64_t minimum, std::int64_t maximum)
+{
+    std::int64_t value = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc { } || end != text.data() + text.size() || value < minimum || value > maximum) {
+        throw UsageError { name + " must be a whole number from " + std::to_string(minimum) + " to " +
+            std::to_string(maximum) + ", not " + text };
+    }
+    return value;
+}
+
 std::chrono::milliseconds timeout_of(const Arguments& arguments, std::int64_t default_seconds)
 {
     if (const auto value = arguments.option("--timeout")) {
-        const auto seconds = std::stod(*value);
-        if (!(seconds > 0))
-            throw UsageError { "--timeout must be a positive number of seconds" };
+        const auto seconds = number_argument("--timeout", *value, 0.001, 86400.0);
         return std::chrono::milliseconds { static_cast<std::int64_t>(seconds * 1000.0) };
     }
     return std::chrono::milliseconds { default_seconds * 1000 };
@@ -147,11 +181,10 @@ JsonValue arguments_of(const Arguments& arguments, std::initializer_list<std::pa
     auto object = JsonValue::object();
     for (const auto& [option, key] : names) {
         if (const auto value = arguments.option(option)) {
-            try {
-                object[key] = std::stod(*value);
-            } catch (const std::logic_error&) {
+            if (const auto number = parse_number(*value))
+                object[key] = *number;
+            else
                 object[key] = *value;
-            }
         }
     }
     return object;
@@ -243,8 +276,10 @@ int command_start(const Arguments& arguments)
     if (const auto boot = arguments.option("--boot-args"))
         options.boot_arguments = *boot;
     if (const auto version = arguments.option("--setup-version"))
-        options.setup_version = std::stoi(*version);
-    options.time_dilation = arguments.option("--time-dilation") ? std::stoi(*arguments.option("--time-dilation")) : settings.time_dilation;
+        options.setup_version = static_cast<int>(integer_argument("--setup-version", *version, 1, 65535));
+    options.time_dilation = arguments.option("--time-dilation")
+        ? static_cast<int>(integer_argument("--time-dilation", *arguments.option("--time-dilation"), 1, 16))
+        : settings.time_dilation;
     options.network = arguments.option("--network").value_or(settings.network);
     options.graphics = arguments.option("--graphics").value_or(settings.graphics);
     const auto timeout = timeout_of(arguments, 300);
@@ -281,12 +316,12 @@ int command_log(const Arguments& arguments)
     if (!arguments.flag("--follow")) {
         auto args = JsonValue::object();
         if (const auto count = arguments.option("--count"))
-            args["count"] = std::stod(*count);
+            args["count"] = static_cast<double>(integer_argument("--count", *count, 1, 512));
         return run_operation("log", arguments, args);
     }
     connection->request("subscribe log", timeout_of(arguments, 10));
     const auto duration = arguments.option("--for")
-        ? std::chrono::milliseconds { static_cast<std::int64_t>(std::stod(*arguments.option("--for")) * 1000.0) }
+        ? std::chrono::milliseconds { static_cast<std::int64_t>(number_argument("--for", *arguments.option("--for"), 0.0, 86400.0) * 1000.0) }
         : std::chrono::milliseconds { 0 };
     const auto end = std::chrono::steady_clock::now() + duration;
     while (duration.count() == 0 || std::chrono::steady_clock::now() < end) {
@@ -676,18 +711,18 @@ int main(int argc, char** argv)
             if (arguments.positional.size() != 2)
                 throw UsageError { "tap takes X Y" };
             auto args = arguments_of(arguments, { { "--hold-ms", "hold_ms" } });
-            args["x"] = std::stod(arguments.positional[0]);
-            args["y"] = std::stod(arguments.positional[1]);
+            args["x"] = number_argument("x", arguments.positional[0], -1.0e6, 1.0e6);
+            args["y"] = number_argument("y", arguments.positional[1], -1.0e6, 1.0e6);
             return run_operation("tap", arguments, args);
         }
         if (command == "drag") {
             if (arguments.positional.size() != 4)
                 throw UsageError { "drag takes X1 Y1 X2 Y2" };
             auto args = arguments_of(arguments, { { "--duration-ms", "duration_ms" }, { "--steps", "steps" } });
-            args["x1"] = std::stod(arguments.positional[0]);
-            args["y1"] = std::stod(arguments.positional[1]);
-            args["x2"] = std::stod(arguments.positional[2]);
-            args["y2"] = std::stod(arguments.positional[3]);
+            args["x1"] = number_argument("x1", arguments.positional[0], -1.0e6, 1.0e6);
+            args["y1"] = number_argument("y1", arguments.positional[1], -1.0e6, 1.0e6);
+            args["x2"] = number_argument("x2", arguments.positional[2], -1.0e6, 1.0e6);
+            args["y2"] = number_argument("y2", arguments.positional[3], -1.0e6, 1.0e6);
             return run_operation("drag", arguments, args);
         }
         if (command == "button") {
@@ -713,7 +748,7 @@ int main(int argc, char** argv)
         if (command == "settle") {
             auto args = arguments_of(arguments, { { "--timeout", "timeout_ms" } });
             if (const auto timeout = arguments.option("--timeout"))
-                args["timeout_ms"] = std::stod(*timeout) * 1000.0;
+                args["timeout_ms"] = number_argument("--timeout", *timeout, 0.001, 86400.0) * 1000.0;
             return run_operation("settle", arguments, args);
         }
         if (command == "devices")
