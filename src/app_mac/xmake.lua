@@ -22,3 +22,19 @@ target("RevenantEmulator")
             "--platform", "macosx", "--minimum-deployment-target", "13.0", "--app-icon", "AppIcon",
             "--output-partial-info-plist", path.join(resources, "partial.plist")})
     end)
+
+target("RevenantEmulatorTests")
+    set_kind("binary")
+    add_files("Sources/*.swift", "tests/*.swift")
+    del_files("Sources/main.swift")
+    add_frameworks("AppKit", "Foundation", "UniformTypeIdentifiers")
+    add_deps("emulator_session_client")
+    add_syslinks("c++")
+    add_scflags("-swift-version", "5")
+    add_scflags("-import-objc-header", path.join(os.scriptdir(), "Sources", "BridgingHeader.h"))
+    after_load(function (target)
+        for _, dir in ipairs(target:dep("emulator_session_client"):get("includedirs") or {}) do
+            target:add("scflags", "-Xcc", "-I" .. dir)
+        end
+    end)
+    add_tests("default")
