@@ -172,7 +172,7 @@ final class NewSessionController: NSWindowController {
     func apply(_ result: Result<[FirmwareItem], Error>) {
         switch result {
         case .success(let items):
-            rows = items.map { FirmwareRow($0) }
+            rows = items.filter { $0.startable }.map { FirmwareRow($0) }
             rebuild()
         case .failure(let error):
             Problem.present(error, in: window)
