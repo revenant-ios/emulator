@@ -26,13 +26,70 @@ final class ProgressRing: NSView {
     }
 }
 
+final class ReleaseAction: NSButton {
+    private var hovering = false {
+        didSet { needsDisplay = true }
+    }
+
+    override func accessibilityRole() -> NSAccessibility.Role? {
+        .button
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovering = isEnabled
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        needsDisplay = true
+        return accepted
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        needsDisplay = true
+        return resigned
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.specialKey == .carriageReturn || event.specialKey == .enter || event.characters == " " {
+            performClick(nil)
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 6, yRadius: 6)
+        if hovering {
+            NSColor.quaternaryLabelColor.setFill()
+            shape.fill()
+        }
+        if window?.firstResponder === self {
+            NSColor.keyboardFocusIndicatorColor.setStroke()
+            shape.lineWidth = 2
+            shape.stroke()
+        }
+    }
+}
+
 final class ReleaseRow: NSView {
     private(set) var row: FirmwareRow
     var onStart: ((FirmwareRow) -> Void)?
     var onDownload: ((FirmwareRow) -> Void)?
     var onCancel: ((FirmwareRow) -> Void)?
     private var enabledForStart = true
-    private var hovering = false
+    private let button = ReleaseAction()
     private let title = NSTextField(labelWithString: "")
     private let size = NSTextField(labelWithString: "")
     private let mark = NSImageView()
@@ -59,7 +116,11 @@ final class ReleaseRow: NSView {
         stopButton.setAccessibilityLabel("Stop Download")
         stopButton.target = self
         stopButton.action = #selector(stopTapped(_:))
-        [title, size, mark, ring, spinner, stopButton].forEach { addSubview($0) }
+        button.isBordered = false
+        button.title = ""
+        button.target = self
+        button.action = #selector(buttonTapped(_:))
+        [title, size, mark, ring, spinner, button, stopButton].forEach { addSubview($0) }
         update(row: row)
     }
 
@@ -75,6 +136,10 @@ final class ReleaseRow: NSView {
         row.item.state == .notDownloaded && row.item.startable
     }
 
+    private var actionable: Bool {
+        startable || downloadable
+    }
+
     private var downloading: (done: Double, total: Double)? {
         if case .downloading(let done, let total) = row.item.state { return (done, total) }
         return nil
@@ -86,6 +151,7 @@ final class ReleaseRow: NSView {
             guard row.item.startable else { return "Not supported yet" }
             return row.item.downloadBytes.map { Format.size(UInt64($0)) } ?? ""
         case .downloading(let done, let total):
+            if row.cancelling { return "Stopping…" }
             guard done > 0 else { return "Starting…" }
             let written = Format.size(UInt64(done))
             return total > 0 ? "\(written) of \(Format.size(UInt64(total)))" : written
@@ -117,7 +183,6 @@ final class ReleaseRow: NSView {
         let presentation = row.item.state.presentation
         title.stringValue = "iOS \(row.item.release)"
         title.textColor = row.item.startable ? .labelColor : .secondaryLabelColor
-        let isDownloading = downloading != nil
         var symbol: String?
         switch row.item.state {
         case .notDownloaded:
@@ -131,6 +196,8 @@ final class ReleaseRow: NSView {
         mark.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: presentation.text) }
         mark.toolTip = presentation.text + (row.item.build.isEmpty ? "" : ", build \(row.item.build)")
             + (row.item.startable ? "" : ", the emulator cannot start this device")
+        mark.setAccessibilityElement(true)
+        mark.setAccessibilityLabel(presentation.text)
         if let state = downloading {
             let determinate = state.done > 0 && state.total > 0
             ring.isHidden = !determinate
@@ -146,56 +213,36 @@ final class ReleaseRow: NSView {
             spinner.isHidden = true
             spinner.stopAnimation(nil)
         }
-        stopButton.isHidden = !isDownloading
+        stopButton.isHidden = downloading == nil || row.cancelling
         size.stringValue = sizeText()
-        setAccessibilityElement(true)
-        setAccessibilityLabel(accessibilityText())
-        setAccessibilityRole(startable || downloadable ? .button : .group)
+        button.isHidden = !actionable
+        button.isEnabled = enabledForStart
+        button.setAccessibilityLabel(accessibilityText())
+        title.setAccessibilityElement(!actionable)
+        title.setAccessibilityLabel(accessibilityText())
         needsLayout = true
-        needsDisplay = true
     }
 
     func setEnabled(_ enabled: Bool) {
         enabledForStart = enabled
+        button.isEnabled = enabled
     }
 
     override func layout() {
         super.layout()
+        button.frame = bounds
         title.frame = NSRect(x: 10, y: 6, width: 160, height: 18)
         let accessory = NSRect(x: bounds.width - 10 - 18, y: 5, width: 18, height: 18)
         mark.frame = accessory.insetBy(dx: 2, dy: 2)
         ring.frame = accessory
         spinner.frame = accessory
-        stopButton.frame = accessory.insetBy(dx: 5, dy: 5)
+        stopButton.frame = accessory.insetBy(dx: 3, dy: 3)
         size.sizeToFit()
         let width = min(size.frame.width, 220)
         size.frame = NSRect(x: accessory.minX - 8 - width, y: 6, width: width, height: 18)
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach { removeTrackingArea($0) }
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil))
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard hovering, startable || downloadable else { return }
-        NSColor.quaternaryLabelColor.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard enabledForStart else { return }
+    @objc private func buttonTapped(_ sender: Any?) {
         if startable {
             onStart?(row)
         } else if downloadable {

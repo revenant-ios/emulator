@@ -11,20 +11,51 @@ enum SizeState {
     case failed(String)
 }
 
+enum FirmwareSizes {
+    private static let lock = NSLock()
+    private static var known: [String: UInt64] = [:]
+
+    static func cached(_ path: String) -> UInt64? {
+        lock.lock()
+        defer { lock.unlock() }
+        return known[path]
+    }
+
+    static func measure(_ path: String) throws -> UInt64 {
+        if let bytes = cached(path) {
+            return bytes
+        }
+        let bytes = UInt64(try Client.object("folder_bytes", ["path": path]).number("bytes") ?? 0)
+        lock.lock()
+        known[path] = bytes
+        lock.unlock()
+        return bytes
+    }
+}
+
 final class FirmwareRow {
     private(set) var item: FirmwareItem
+    private let listed: FirmwareItem
     var size = SizeState.unknown
+    var cancelling = false
 
     init(_ item: FirmwareItem) {
         self.item = item
+        self.listed = item
     }
 
     var key: String {
         "\(item.device)/\(item.release)"
     }
 
-    func update(_ item: FirmwareItem) {
-        self.item = item
+    func overlay(_ transfer: FirmwareDownloads.Transfer?) {
+        guard let transfer else {
+            item = listed
+            cancelling = false
+            return
+        }
+        item = listed.with(state: .downloading(done: transfer.done, total: transfer.total))
+        cancelling = transfer.cancelling
     }
 }
 
@@ -86,10 +117,10 @@ final class NewSessionController: NSWindowController {
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
     private let spinner = NSProgressIndicator()
     private let statusLabel = NSTextField(labelWithString: "")
+    private let failureLabel = NSTextField(wrappingLabelWithString: "")
     private var rows: [FirmwareRow] = []
     private var rowViews: [String: ReleaseRow] = [:]
-    private var watched: Set<String> = []
-    private var pollTimer: Timer?
+    private var overlaid: Set<String> = []
     private var busy = false
 
     init(defaults: Defaults, onStarted: @escaping (SessionInfo) -> Void) {
@@ -100,12 +131,20 @@ final class NewSessionController: NSWindowController {
         window.title = "New Session"
         window.isReleasedWhenClosed = false
         super.init(window: window)
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(downloadsChanged(_:)), name: FirmwareDownloads.didChange, object: nil)
+        center.addObserver(self, selector: #selector(downloadFinished(_:)), name: FirmwareDownloads.didFinish, object: nil)
+        center.addObserver(self, selector: #selector(downloadFailed(_:)), name: FirmwareDownloads.didFail, object: nil)
         buildInterface(in: window)
         load()
     }
 
     required init?(coder: NSCoder) {
         fatalError("NewSessionController is created in code only")
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     private func buildInterface(in window: NSWindow) {
@@ -149,7 +188,11 @@ final class NewSessionController: NSWindowController {
         statusLabel.autoresizingMask = [.width]
         [addButton, spinner, statusLabel, cancelButton].forEach { footer.addSubview($0) }
 
+        failureLabel.font = .systemFont(ofSize: 12)
+        failureLabel.textColor = .systemRed
+        failureLabel.isHidden = true
         content.addSubview(scroll)
+        content.addSubview(failureLabel)
         content.addSubview(footer)
         window.contentView = content
         updateButtons()
@@ -202,14 +245,38 @@ final class NewSessionController: NSWindowController {
             sections.append((DeviceNames.name(for: device), views))
         }
         list.setSections(sections)
-        statusLabel.stringValue = rows.isEmpty ? "No firmware is added yet." : ""
+        window?.recalculateKeyViewLoop()
+        if rows.isEmpty {
+            statusLabel.stringValue = "No firmware is added yet."
+        }
         resizeToContent()
+        applyDownloads()
         updateButtons()
     }
 
+    private var bannerHeight: CGFloat {
+        guard !failureLabel.isHidden, let cell = failureLabel.cell else { return 0 }
+        return cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: Self.width - 32, height: .greatestFiniteMagnitude)).height + 12
+    }
+
+    private func layoutContent() {
+        guard let content = window?.contentView else { return }
+        let banner = bannerHeight
+        let bodyHeight = content.bounds.height
+        scroll.frame = NSRect(x: 0, y: Self.footerHeight + banner, width: Self.width, height: max(bodyHeight - Self.footerHeight - banner, 0))
+        failureLabel.frame = NSRect(x: 16, y: Self.footerHeight + 6, width: Self.width - 32, height: max(banner - 12, 0))
+    }
+
+    private func showFailure(_ text: String?) {
+        failureLabel.stringValue = text ?? ""
+        failureLabel.isHidden = text == nil
+        resizeToContent()
+    }
+
     private func resizeToContent() {
-        let height = min(max(list.contentHeight + Self.footerHeight, Self.minimumHeight), Self.maximumHeight)
+        let height = min(max(list.contentHeight + Self.footerHeight + bannerHeight, Self.minimumHeight), Self.maximumHeight)
         window?.setContentSize(NSSize(width: Self.width, height: height))
+        layoutContent()
     }
 
     private func updateButtons() {
@@ -234,15 +301,19 @@ final class NewSessionController: NSWindowController {
 
     private func requestSize(of row: FirmwareRow) {
         guard case .unknown = row.size else { return }
+        if let bytes = FirmwareSizes.cached(row.item.rootfs) {
+            row.size = .bytes(bytes)
+            return
+        }
         row.size = .calculating
         let path = row.item.rootfs
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let result = Result { try Client.object("folder_bytes", ["path": path]).number("bytes") }
+            let result = Result { try FirmwareSizes.measure(path) }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 switch result {
                 case .success(let bytes):
-                    row.size = .bytes(UInt64(bytes ?? 0))
+                    row.size = .bytes(bytes)
                 case .failure(let error):
                     row.size = .failed(Problem(error).title)
                 }
@@ -286,106 +357,52 @@ final class NewSessionController: NSWindowController {
 
     private func download(_ row: FirmwareRow) {
         guard !busy, row.item.state == .notDownloaded, row.item.startable else { return }
-        let key = row.key
-        watched.insert(key)
-        row.update(row.item.with(state: .downloading(done: 0, total: row.item.downloadBytes ?? 0)))
-        rowViews[key]?.update(row: row)
-        let arguments: [String: Any] = [
-            "device": row.item.device,
-            "release": row.item.release,
-            "application_folder": defaults.applicationFirmwareFolder,
-        ]
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result { try Client.object("firmware_download", arguments) }
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                switch result {
-                case .success:
-                    self.startPolling()
-                case .failure(let error):
-                    self.watched.remove(key)
-                    self.load()
-                    Problem.present(error, in: self.window)
-                }
-            }
-        }
+        showFailure(nil)
+        FirmwareDownloads.shared.start(device: row.item.device, release: row.item.release,
+                                       folder: defaults.applicationFirmwareFolder, total: row.item.downloadBytes ?? 0)
+        applyDownloads()
     }
 
     private func cancelDownload(_ row: FirmwareRow) {
-        let arguments: [String: Any] = ["device": row.item.device, "release": row.item.release]
-        DispatchQueue.global(qos: .userInitiated).async {
-            _ = Result { try Client.object("firmware_download_cancel", arguments) }
-        }
+        FirmwareDownloads.shared.cancel(row.key)
+        statusLabel.stringValue = "Stopping the download of iOS \(row.item.release)…"
+        applyDownloads()
     }
 
-    private func startPolling() {
-        guard pollTimer == nil else { return }
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            self?.pollDownloads()
-        }
-    }
-
-    private func stopPolling() {
-        pollTimer?.invalidate()
-        pollTimer = nil
-    }
-
-    private func pollDownloads() {
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let result = Result { try Client.records("firmware_download_status") }
-            DispatchQueue.main.async { [weak self] in
-                self?.applyDownloads(result)
+    private func applyDownloads() {
+        var ended = false
+        for row in rows {
+            let transfer = FirmwareDownloads.shared.transfer(row.key)
+            if transfer != nil {
+                overlaid.insert(row.key)
+            } else if overlaid.remove(row.key) != nil {
+                ended = true
             }
+            row.overlay(transfer)
+            rowViews[row.key]?.update(row: row)
         }
-    }
-
-    private func applyDownloads(_ result: Result<[[String: Any]], Error>) {
-        let jobs: [[String: Any]]
-        switch result {
-        case .success(let reply):
-            jobs = reply
-        case .failure(let error):
-            watched.removeAll()
-            stopPolling()
-            Problem.present(error, in: window)
-            return
-        }
-        var finished: [(key: String, status: String, message: String)] = []
-        for job in jobs {
-            guard let device = job.text("device"), let release = job.text("release"), let status = job.text("status") else {
-                continue
-            }
-            let key = "\(device)/\(release)"
-            guard watched.contains(key) else { continue }
-            if status == "running" {
-                let done = job.number("bytes_done") ?? 0
-                if let row = rows.first(where: { $0.key == key }) {
-                    let total = job.number("bytes_total") ?? row.item.downloadBytes ?? 0
-                    row.update(row.item.with(state: .downloading(done: done, total: total)))
-                    rowViews[key]?.update(row: row)
-                }
-            } else {
-                finished.append((key, status, job.text("message") ?? ""))
-            }
-        }
-        for item in finished {
-            watched.remove(item.key)
-            switch item.status {
-            case "installed":
-                setIdle("Downloaded \(item.key.replacingOccurrences(of: "/", with: " iOS ")).")
-            case "cancelled":
-                setIdle("The download was cancelled. The partial file is kept.")
-            default:
-                setIdle()
-                Problem.present(ClientError(message: item.message), in: window)
-            }
-        }
-        if !finished.isEmpty {
+        if ended {
             load()
         }
-        if watched.isEmpty {
-            stopPolling()
+    }
+
+    @objc private func downloadsChanged(_ notification: Notification) {
+        applyDownloads()
+    }
+
+    @objc private func downloadFinished(_ notification: Notification) {
+        let name = "\(DeviceNames.name(for: notification.userInfo?["device"] as? String ?? "")) iOS \(notification.userInfo?["release"] as? String ?? "")"
+        if notification.userInfo?["status"] as? String == "installed" {
+            statusLabel.stringValue = "Downloaded \(name)."
+        } else {
+            statusLabel.stringValue = "The download of \(name) was cancelled. The partial file is kept."
         }
+    }
+
+    @objc private func downloadFailed(_ notification: Notification) {
+        let title = notification.userInfo?["title"] as? String ?? ""
+        let reason = notification.userInfo?["reason"] as? String ?? ""
+        showFailure("\(title) \(reason)")
     }
 
     @objc private func cancel(_ sender: Any?) {
