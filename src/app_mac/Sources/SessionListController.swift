@@ -55,6 +55,8 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         collection.dropOnEmptyArea = { [weak self] _ in self?.explainSessionNeeded() }
         collection.setAccessibilityLabel("Sessions")
         collection.openSelected = { [weak self] in self?.openSelectedSession(nil) }
+        NotificationCenter.default.addObserver(self, selector: #selector(activityChanged(_:)),
+                                               name: SessionActivity.didChange, object: nil)
         window.initialFirstResponder = collection
 
         scroll.documentView = collection
@@ -111,6 +113,14 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
 
     required init?(coder: NSCoder) {
         fatalError("SessionListController is created in code only")
+    }
+
+    @objc private func activityChanged(_ notification: Notification) {
+        guard let id = notification.userInfo?["session"] as? String,
+              let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        let text = notification.userInfo?["text"] as? String ?? ""
+        let cell = collection.item(at: IndexPath(item: index, section: 0)) as? SessionItem
+        cell?.setInstalling(text.isEmpty ? nil : text)
     }
 
     @objc private func occlusionChanged(_ notification: Notification) {

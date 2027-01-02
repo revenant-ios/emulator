@@ -185,7 +185,7 @@ final class SessionMenu: NSObject, NSMenuDelegate {
 
     @objc private func quitFront(_ sender: NSMenuItem) {
         guard let identifier = sender.representedObject as? String else { return }
-        run("quit-app", ["identifier": identifier], failure: "The application could not be quit.")
+        SessionActivity.quit(identifier, name: applicationName(identifier), session: session.id, window: window) { }
     }
 
     @objc private func screenshot(_ sender: Any?) {

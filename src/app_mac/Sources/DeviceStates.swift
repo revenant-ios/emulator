@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import Foundation
+import AppKit
 
 struct DeviceState {
     let supported: Bool
@@ -20,6 +20,41 @@ struct DeviceState {
 
     var frontApplication: String? {
         front.isEmpty || front == DeviceStateStore.springBoard ? nil : front
+    }
+}
+
+enum SessionActivity {
+    static let didChange = Notification.Name("revenant.session-activity.changed")
+
+    static func post(_ session: String, _ text: String?) {
+        NotificationCenter.default.post(name: didChange, object: nil, userInfo: ["session": session, "text": text ?? ""])
+    }
+
+    static func quit(_ identifier: String, name: String, session: String, window: NSWindow?, completion: @escaping () -> Void) {
+        post(session, "Quitting \(name)…")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try Client.object("quit-app", ["session": session, "identifier": identifier]) }
+            DispatchQueue.main.async {
+                post(session, nil)
+                DeviceStateStore.shared.refresh(session)
+                completion()
+                let failure: String?
+                switch result {
+                case .success(let reply): failure = reply.flag("ok") == true ? nil : (reply.text("error") ?? "")
+                case .failure(let error): failure = error.localizedDescription
+                }
+                guard let failure else { return }
+                let alert = NSAlert()
+                alert.messageText = "The application could not be quit."
+                alert.informativeText = failure
+                alert.addButton(withTitle: "OK")
+                if let window {
+                    alert.beginSheetModal(for: window) { _ in }
+                } else {
+                    alert.runModal()
+                }
+            }
+        }
     }
 }
 

@@ -55,6 +55,8 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         handler.loadApplications { }
         menuHandler = handler
         frameView.menuProvider = { [weak self] in self?.menuHandler?.menu(grid: false) }
+        NotificationCenter.default.addObserver(self, selector: #selector(activityChanged(_:)),
+                                               name: SessionActivity.didChange, object: nil)
         frameView.registerForDraggedTypes(PackageDrop.pasteboardTypes)
         frameView.onDrop = { [weak self] urls in
             guard let self else { return }
@@ -352,13 +354,13 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
 
     @objc func quitFrontApplication(_ sender: Any?) {
         guard let front = DeviceStateStore.shared.state(session.id)?.frontApplication else { return }
-        execute("quit-app", ["identifier": front]) { [weak self] result in
-            guard let self else { return }
-            if case .failure(let error) = result {
-                Problem.present(error, in: self.window)
-            }
-            DeviceStateStore.shared.refresh(self.session.id)
-        }
+        SessionActivity.quit(front, name: quitName(front), session: session.id, window: window) { }
+    }
+
+    @objc private func activityChanged(_ notification: Notification) {
+        guard (notification.userInfo?["session"] as? String) == session.id else { return }
+        let text = notification.userInfo?["text"] as? String ?? ""
+        installing.show(text.isEmpty ? nil : text)
     }
 
     private var isLocked: Bool {
