@@ -77,7 +77,7 @@
         },
         ["revenant@emulator-guest-release 1.0.3#f56260b5"] = {
             repo = {
-                branch = "d4ae4c8e066decf69b584aeb2aaa4a61bc4deb6c",
+                branch = "main",
                 commit = "d4ae4c8e066decf69b584aeb2aaa4a61bc4deb6c",
                 url = "https://github.com/revenant-ios/revenant.git"
             },
