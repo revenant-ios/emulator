@@ -260,6 +260,7 @@ void CompatibilityKernel::dispatch_bsd(Cpu& cpu, std::uint32_t number)
     case darwin::syscall::set_real_effective_user_id:
     case darwin::syscall::set_real_effective_group_id:
     case 147:
+    case darwin::syscall::get_groups:
     case darwin::syscall::set_groups:
     case darwin::syscall::set_group_id:
     case darwin::syscall::set_effective_group_id:

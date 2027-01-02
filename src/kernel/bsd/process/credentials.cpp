@@ -26,7 +26,8 @@ namespace {
 bool CompatibilityKernel::dispatch_bsd_process_credentials(
     Cpu& cpu, std::uint32_t number)
 {
-    if (number != darwin::syscall::set_groups &&
+    if (number != darwin::syscall::get_groups &&
+        number != darwin::syscall::set_groups &&
         number != darwin::syscall::set_user_id &&
         number != darwin::syscall::set_real_effective_user_id &&
         number != darwin::syscall::set_real_effective_group_id &&
@@ -35,6 +36,27 @@ bool CompatibilityKernel::dispatch_bsd_process_credentials(
         number != darwin::syscall::set_effective_user_id &&
         number != darwin::syscall::init_groups)
         return false;
+
+    if (number == darwin::syscall::get_groups) {
+        constexpr std::uint32_t listed_group_count = 1;
+        const auto capacity = cpu.registers()[0];
+        const auto group_address = cpu.registers()[1];
+        if (capacity == 0) {
+            bsd_success(cpu, listed_group_count);
+            return true;
+        }
+        if (static_cast<std::int32_t>(capacity) < 0 ||
+            capacity < listed_group_count) {
+            bsd_error(cpu, darwin::error::invalid_argument);
+            return true;
+        }
+        if (!memory_.write32(group_address, process_.effective_gid)) {
+            bsd_error(cpu, darwin::error::bad_address);
+            return true;
+        }
+        bsd_success(cpu, listed_group_count);
+        return true;
+    }
 
     if (number == darwin::syscall::set_groups ||
         number == darwin::syscall::init_groups) {
