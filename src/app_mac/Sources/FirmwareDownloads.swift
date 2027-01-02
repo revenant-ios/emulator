@@ -143,7 +143,7 @@ final class FirmwareDownloads {
                 NotificationCenter.default.post(name: Self.didFinish, object: nil,
                                                 userInfo: ["device": item.device, "release": item.release, "status": item.status])
             default:
-                Self.report(title: "iOS \(item.release) for \(item.device) could not be downloaded.",
+                Self.report(title: "iOS \(item.release) for \(DeviceNames.name(for: item.device)) could not be downloaded.",
                             reason: item.message.isEmpty ? "The download stopped without a reason." : item.message)
             }
         }
