@@ -975,11 +975,24 @@ namespace {
         return root;
     }
 
+    void remove_orphaned_answers(const RootFolder& root, const std::string& requests)
+    {
+        const auto names = root.list(requests);
+        for (const auto& name : names) {
+            if (!name.ends_with(".result"))
+                continue;
+            const auto base = name.substr(0, name.size() - std::string_view { ".result" }.size());
+            if (std::find(names.begin(), names.end(), base + ".request") == names.end())
+                root.remove(requests + "/" + name);
+        }
+    }
+
     GuestAnswer ask_guest(const SessionRecord& session, const std::string& body, std::chrono::milliseconds timeout,
         std::string_view output_suffix = { })
     {
         const auto root = install_root(session);
         const auto requests = "/" + std::string { guest_install_folder } + "/requests";
+        remove_orphaned_answers(root, requests);
         const auto token = random_token();
         const auto request = requests + "/" + token + ".request";
         const auto results = requests + "/" + token + ".result";
@@ -988,12 +1001,14 @@ namespace {
         root.write_file(temporary, body);
         root.rename(temporary, request);
         const auto deadline = Clock::now() + timeout;
-        while (!root.lstat(results)) {
-            if (Clock::now() >= deadline) {
-                throw ClientError { "the guest installer of session " + session.id + " did not answer within " +
-                    std::to_string(timeout.count()) + " ms; its request is " + root.host_path(request).string() };
-            }
+        while (!root.lstat(results) && Clock::now() < deadline)
             std::this_thread::sleep_for(std::chrono::milliseconds { 200 });
+        if (!root.lstat(results)) {
+            root.remove(request);
+            if (!root.lstat(results)) {
+                throw ClientError { "the guest installer of session " + session.id + " did not answer within " +
+                    std::to_string(timeout.count()) + " ms; the request is withdrawn and no answer was written, so it is reported as not taken" };
+            }
         }
         const auto fields = result_fields(root.read_file(results).value_or(std::string { }));
         const auto field = [&fields](const std::string& key) {
@@ -1272,7 +1287,12 @@ namespace {
             root.make_directories(staged);
             root.copy_file(package, staged + "/" + package.filename().string(), 0644);
             const auto body = "kind=deb\npath=" + staged + "/" + package.filename().string() + "\n";
-            result.answer = ask_guest(session, body, timeout);
+            try {
+                result.answer = ask_guest(session, body, timeout);
+            } catch (...) {
+                root.remove(staged);
+                throw;
+            }
             root.remove(staged);
             return;
         }

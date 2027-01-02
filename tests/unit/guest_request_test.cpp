@@ -63,6 +63,8 @@ int main(int argc, char** argv)
                     continue;
                 answered.insert(entry.path().string());
                 const auto body = read_text(entry.path());
+                if (body.find("identifier=org.example.silent") != std::string::npos || body.find("kind=deb") != std::string::npos)
+                    continue;
                 const auto base = entry.path().parent_path() / entry.path().stem();
                 std::ofstream seen { root / ("seen-" + std::to_string(served++) + ".txt"), std::ios::binary };
                 seen << body;
@@ -137,6 +139,35 @@ int main(int argc, char** argv)
     const auto user = emulator::client::installed_applications(session, "User", std::chrono::seconds { 10 });
     CHECK(user.size() == 1 && user[0].deletable);
     CHECK(std::distance(std::filesystem::directory_iterator { requests }, std::filesystem::directory_iterator { }) == 0);
+
+    bool withdrawn = false;
+    try {
+        static_cast<void>(emulator::client::quit_application(session, "org.example.silent", std::chrono::seconds { 1 }));
+    } catch (const emulator::client::ClientError& error) {
+        withdrawn = std::string { error.what() }.find("withdrawn") != std::string::npos;
+    }
+    CHECK(withdrawn);
+    CHECK(std::distance(std::filesystem::directory_iterator { requests }, std::filesystem::directory_iterator { }) == 0);
+
+    const auto run_deb = root / "run-deb";
+    const auto rootfs_deb = run_deb / "rootfs";
+    std::filesystem::create_directories(rootfs_deb / "private" / "var" / "revenant" / "install" / "requests");
+    std::filesystem::create_directories(rootfs_deb / "usr" / "bin");
+    std::ofstream { rootfs_deb / "usr" / "bin" / "dpkg" } << "dpkg";
+    std::ofstream { root / "silent.deb" } << "!<arch>\n";
+    emulator::protocol::SessionRecord deb_session;
+    deb_session.id = "test-2";
+    deb_session.release = "6.1.3";
+    deb_session.run_folder = run_deb.string();
+    bool deb_timed_out = false;
+    try {
+        static_cast<void>(emulator::client::install_package(deb_session, root / "silent.deb", std::chrono::seconds { 1 }));
+    } catch (const emulator::client::ClientError&) {
+        deb_timed_out = true;
+    }
+    CHECK(deb_timed_out);
+    CHECK(std::distance(std::filesystem::directory_iterator { rootfs_deb / "private" / "var" / "revenant" / "install" / "staging" },
+        std::filesystem::directory_iterator { }) == 0);
 
     running = false;
     guest.join();

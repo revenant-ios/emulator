@@ -301,6 +301,29 @@ std::optional<std::string> RootFolder::read_file(std::string_view guest) const
     return text;
 }
 
+std::vector<std::string> RootFolder::list(std::string_view guest) const
+{
+    const auto location = locate(path_, guest, false, true);
+    if (!location)
+        return { };
+    const auto copy = ::dup(location->directory.get());
+    if (copy < 0)
+        throw ClientError { "cannot read " + location->host.string() + ": " + std::strerror(errno) };
+    DIR* stream = ::fdopendir(copy);
+    if (!stream) {
+        ::close(copy);
+        throw ClientError { "cannot read " + location->host.string() + ": " + std::strerror(errno) };
+    }
+    std::vector<std::string> names;
+    while (const auto* entry = ::readdir(stream)) {
+        const std::string name { entry->d_name };
+        if (name != "." && name != "..")
+            names.push_back(name);
+    }
+    ::closedir(stream);
+    return names;
+}
+
 void RootFolder::make_directories(std::string_view guest) const
 {
     static_cast<void>(locate(path_, guest, true, true));
