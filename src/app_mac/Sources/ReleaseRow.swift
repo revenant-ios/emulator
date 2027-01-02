@@ -31,6 +31,10 @@ final class ReleaseAction: NSButton {
         didSet { needsDisplay = true }
     }
 
+    override func accessibilityRole() -> NSAccessibility.Role? {
+        .button
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach { removeTrackingArea($0) }
