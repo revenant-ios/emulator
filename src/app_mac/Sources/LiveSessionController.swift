@@ -43,6 +43,8 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                               backing: .buffered, defer: false)
         window.title = session.displayName
         window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = .black
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
@@ -75,7 +77,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
 
         caption.stringValue = SessionItem.captionText(session)
         caption.alignment = .center
-        caption.textColor = .secondaryLabelColor
+        caption.textColor = NSColor.white.withAlphaComponent(0.6)
         caption.lineBreakMode = .byTruncatingTail
         caption.translatesAutoresizingMaskIntoConstraints = false
 
