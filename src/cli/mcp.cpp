@@ -149,6 +149,20 @@ JsonValue tool_list()
         entry["inputSchema"] = schema;
         tools.push_back(entry);
     }
+    auto state = JsonValue::object();
+    state["name"] = "device_state";
+    state["description"] = "the application in front of a session, whether the device is locked and whether it has a passcode; an installer older than the one that reports state answers with an error";
+    auto state_schema = JsonValue::object();
+    state_schema["type"] = "object";
+    auto state_properties = JsonValue::object();
+    auto state_session = JsonValue::object();
+    state_session["type"] = "string";
+    state_session["description"] = "session id, pid or label; optional when one session runs";
+    state_properties["session"] = state_session;
+    state_schema["properties"] = state_properties;
+    state["inputSchema"] = state_schema;
+    tools.push_back(state);
+
     auto firmware_list = JsonValue::object();
     firmware_list["name"] = "list_firmware";
     firmware_list["description"] = "the releases the emulator supports per device, with state downloaded, downloading or not_downloaded";
@@ -200,6 +214,23 @@ JsonValue call_list_sessions()
         array.push_back(entry);
     }
     return text_content(array.dump(), false);
+}
+
+JsonValue call_device_state(const JsonValue& arguments)
+{
+    const auto record = emulator::client::find_session(emulator::protocol::default_sessions_folder(),
+        session_argument(arguments));
+    if (!record)
+        throw ClientError { "no session matches; start one or pass session" };
+    const auto state = emulator::client::device_state(*record, std::chrono::seconds { 10 });
+    auto object = JsonValue::object();
+    object["supported"] = state.has_value();
+    if (state) {
+        object["front"] = state->front;
+        object["locked"] = state->locked;
+        object["passcode"] = state->passcode;
+    }
+    return text_content(object.dump(), !state.has_value());
 }
 
 JsonValue call_list_firmware()
@@ -315,6 +346,8 @@ JsonValue call_tool(const JsonValue& params)
     }
     if (tool == "list_firmware")
         return call_list_firmware();
+    if (tool == "device_state")
+        return call_device_state(arguments);
     if (tool == "download_firmware")
         return call_download_firmware(arguments);
     if (tool == "start_session")

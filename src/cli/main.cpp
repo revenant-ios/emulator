@@ -481,6 +481,33 @@ int command_apps(const Arguments& arguments)
     return exit_ok;
 }
 
+int command_device_state(const Arguments& arguments)
+{
+    if (!arguments.positional.empty())
+        throw UsageError { "device-state takes no argument" };
+    const auto record = select_session(arguments);
+    const auto state = emulator::client::device_state(record, timeout_of(arguments, 10));
+    if (arguments.flag("--json")) {
+        auto object = JsonValue::object();
+        object["supported"] = state.has_value();
+        if (state) {
+            object["front"] = state->front;
+            object["locked"] = state->locked;
+            object["passcode"] = state->passcode;
+        }
+        print_json(object);
+        return state ? exit_ok : exit_failed;
+    }
+    if (!state) {
+        std::cerr << "error: the guest installer of this session does not report the device state\n";
+        return exit_failed;
+    }
+    std::cout << "front=" << (state->front.empty() ? "none" : state->front) << '\n'
+              << "locked=" << (state->locked ? "yes" : "no") << '\n'
+              << "passcode=" << (state->passcode ? "yes" : "no") << '\n';
+    return exit_ok;
+}
+
 int command_devices(const Arguments& arguments)
 {
     if (arguments.flag("--json")) {
@@ -602,6 +629,7 @@ void usage()
         "  quit-app BUNDLE-ID [--session SEL] [--timeout SECONDS]   quits a running application through SpringBoard\n"
         "  delete-app BUNDLE-ID [--session SEL] [--timeout SECONDS]   removes an installed user application through installd\n"
         "  apps [--session SEL] [--timeout SECONDS]   the applications installd lists, System and User: identifier, type, path, name\n"
+        "  device-state [--session SEL] [--timeout SECONDS] [--json]   the application in front, whether the device is locked, passcode\n"
         "  firmware list [--firmware-folder DIR] [--json]   the releases per device: downloaded, downloading or not_downloaded\n"
         "  firmware download DEVICE/RELEASE [--firmware-folder DIR] [--json]   downloads from Apple, checks and prepares one release\n"
         "  mcp                      serve the operations to an agent over stdio (JSON-RPC)\n"
@@ -700,6 +728,8 @@ int main(int argc, char** argv)
             return command_delete_app(arguments);
         if (command == "apps")
             return command_apps(arguments);
+        if (command == "device-state")
+            return command_device_state(arguments);
         if (command == "firmware") {
             if (arguments.positional.size() == 1 && arguments.positional.front() == "list")
                 return command_firmware_list(arguments);
