@@ -17,6 +17,7 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     private let onDetails: (() -> Void)?
     private(set) var applications: [[String: Any]] = []
     private var applicationState = Applications.loading
+    private var applicationsRequest = 0
     private weak var lockItem: NSMenuItem?
     private weak var quitItem: NSMenuItem?
     private weak var openItem: NSMenuItem?
@@ -40,10 +41,12 @@ final class SessionMenu: NSObject, NSMenuDelegate {
 
     func refreshApplications() {
         let id = session.id
+        applicationsRequest += 1
+        let request = applicationsRequest
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let result = Result { try Client.object("apps", ["session": id]) }
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
+                guard let self, request == self.applicationsRequest else { return }
                 switch result {
                 case .success(let reply):
                     if let list = reply["applications"] as? [[String: Any]] {
