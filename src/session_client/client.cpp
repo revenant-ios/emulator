@@ -153,6 +153,8 @@ namespace {
         int pipe_descriptors[2];
         if (::pipe(pipe_descriptors) != 0)
             throw ClientError { "cannot create a pipe: " + errno_text() };
+        for (const auto descriptor : pipe_descriptors)
+            ::fcntl(descriptor, F_SETFD, FD_CLOEXEC);
         posix_spawn_file_actions_t actions;
         posix_spawn_file_actions_init(&actions);
         posix_spawn_file_actions_adddup2(&actions, pipe_descriptors[1], 1);
@@ -166,8 +168,12 @@ namespace {
         for (auto& argument : owned)
             argv.push_back(argument.data());
         argv.push_back(nullptr);
+        posix_spawnattr_t attributes;
+        posix_spawnattr_init(&attributes);
+        posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
         pid_t child = 0;
-        const auto spawned = posix_spawn(&child, program_text.c_str(), &actions, nullptr, argv.data(), *_NSGetEnviron());
+        const auto spawned = posix_spawn(&child, program_text.c_str(), &actions, &attributes, argv.data(), *_NSGetEnviron());
+        posix_spawnattr_destroy(&attributes);
         posix_spawn_file_actions_destroy(&actions);
         ::close(pipe_descriptors[1]);
         if (spawned != 0) {
@@ -762,7 +768,7 @@ LaunchResult launch_session(const LaunchOptions& options)
     posix_spawn_file_actions_adddup2(&actions, 1, 2);
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
-    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT);
     const auto program = options.supervisor_program.string();
     const auto spawned = posix_spawn(&result.pid, program.c_str(), &actions, &attributes, argv.data(), *_NSGetEnviron());
     posix_spawn_file_actions_destroy(&actions);

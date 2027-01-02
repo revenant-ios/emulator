@@ -251,6 +251,13 @@ target("emulator_hostile_package_test")
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
 
+target("emulator_spawn_descriptors_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/spawn_descriptors_test.cpp")
+    add_deps("emulator_session_client")
+    add_tests("spawn_descriptors")
+
 target("emulator_file_io_test")
     set_kind("binary")
     set_default(false)

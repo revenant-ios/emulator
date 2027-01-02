@@ -309,7 +309,11 @@ private:
         posix_spawn_file_actions_adddup2(&actions, from_child[1], 1);
         posix_spawn_file_actions_adddup2(&actions, from_child[1], 2);
         const auto program = options_.emulator.string();
-        const auto spawned = posix_spawn(&child_, program.c_str(), &actions, nullptr, argv.data(), environ);
+        posix_spawnattr_t attributes;
+        posix_spawnattr_init(&attributes);
+        posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+        const auto spawned = posix_spawn(&child_, program.c_str(), &actions, &attributes, argv.data(), environ);
+        posix_spawnattr_destroy(&attributes);
         posix_spawn_file_actions_destroy(&actions);
         ::close(to_child[0]);
         ::close(from_child[1]);

@@ -147,6 +147,8 @@ ToolOutput run_tool(const std::filesystem::path& program, const std::vector<std:
     int pipes[2];
     if (::pipe(pipes) != 0)
         throw ClientError { "cannot create a pipe: " + errno_text() };
+    for (const auto descriptor : pipes)
+        ::fcntl(descriptor, F_SETFD, FD_CLOEXEC);
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_adddup2(&actions, pipes[1], STDOUT_FILENO);
@@ -160,7 +162,11 @@ ToolOutput run_tool(const std::filesystem::path& program, const std::vector<std:
         argv.push_back(item.data());
     argv.push_back(nullptr);
     pid_t pid = 0;
-    const int spawned = ::posix_spawn(&pid, owned.front().c_str(), &actions, nullptr, argv.data(), environ);
+    posix_spawnattr_t attributes;
+    posix_spawnattr_init(&attributes);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    const int spawned = ::posix_spawn(&pid, owned.front().c_str(), &actions, &attributes, argv.data(), environ);
+    posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);
     ::close(pipes[1]);
     if (spawned != 0) {

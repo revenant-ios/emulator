@@ -179,6 +179,8 @@ std::optional<std::string> member_prefix(const std::filesystem::path& archive, c
     int pipe_descriptors[2];
     if (::pipe(pipe_descriptors) != 0)
         return std::nullopt;
+    for (const auto descriptor : pipe_descriptors)
+        ::fcntl(descriptor, F_SETFD, FD_CLOEXEC);
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_adddup2(&actions, pipe_descriptors[1], 1);
@@ -189,8 +191,12 @@ std::optional<std::string> member_prefix(const std::filesystem::path& archive, c
     const std::string archive_text = archive.string();
     std::vector<char*> argv { const_cast<char*>(program.c_str()), const_cast<char*>("-p"),
         const_cast<char*>(archive_text.c_str()), const_cast<char*>(member.c_str()), nullptr };
+    posix_spawnattr_t attributes;
+    posix_spawnattr_init(&attributes);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
     pid_t child = 0;
-    const auto spawned = posix_spawn(&child, program.c_str(), &actions, nullptr, argv.data(), *_NSGetEnviron());
+    const auto spawned = posix_spawn(&child, program.c_str(), &actions, &attributes, argv.data(), *_NSGetEnviron());
+    posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);
     ::close(pipe_descriptors[1]);
     if (spawned != 0) {
