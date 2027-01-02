@@ -21,8 +21,10 @@ The emulator is one of the members of [revenant](https://github.com/revenant-ios
 | [Volumes and file identifiers](explanation/volumes-and-file-identifiers.md) | device numbers, volume attributes and the path of a file identifier, measured on a phone |
 | [iOS 6.1.3](explanation/ios-6.1.3.md) | what kept 6.1.3 from booting, and what fixed it |
 | [Control surface](reference/control-surface.md) | the `--control-stdin` commands and the log lines |
+| [Sessions in the app and on the command line](reference/sessions.md) | the ended and lost events, reconnects, download states in New Session, and the exit codes |
 | [Fatal-fault report](reference/fault-report.md) | the fields of the fatal line and the fault words, and how their addresses are named |
 | [Guest tests](reference/guest-tests.md) | the guest programs that check what only a running guest shows |
 | [Graphics](reference/graphics.md) | the shader limits, the Vulkan driver path and the Core Image path |
+| [Install](reference/install.md) | installing an application or a `.deb` into a running session, what is refused, and where its data lives |
 | [Third-party](reference/third-party.md) | what is bundled or linked, and under which license |
 | [Notice](reference/notice.md) | the notices to ship with a binary |

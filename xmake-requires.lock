@@ -75,6 +75,14 @@
             },
             version = "6.7.0"
         },
+        ["revenant@emulator-guest-release 1.0.3#f56260b5"] = {
+            repo = {
+                branch = "d4ae4c8e066decf69b584aeb2aaa4a61bc4deb6c",
+                commit = "d4ae4c8e066decf69b584aeb2aaa4a61bc4deb6c",
+                url = "https://github.com/revenant-ios/revenant.git"
+            },
+            version = "1.0.3"
+        },
         ["revenant@glslang 1.4.335+0#13ccf158"] = {
             repo = {
                 branch = "main",
@@ -98,6 +106,14 @@
                 url = "https://github.com/revenant-ios/revenant.git"
             },
             version = "2026.09.16"
+        },
+        ["toolchain@firmware-tools 2026.12.14#f56260b5"] = {
+            repo = {
+                branch = "main",
+                commit = "4045ece1f87b7dabdfc3a6611419f5e8c96b160e",
+                url = "https://github.com/revenant-ios/toolchain.git"
+            },
+            version = "2026.12.14"
         },
         ["xmake-repo@libjpeg-turbo 3.1.4+1#f56260b5"] = {
             repo = {

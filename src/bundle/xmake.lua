@@ -1,0 +1,31 @@
+-- This Source Code Form is subject to the terms of the Mozilla Public
+-- License, v. 2.0. If a copy of the MPL was not distributed with this
+-- file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+target("RevenantEmulator.app")
+    set_kind("phony")
+    add_deps("emulator", "RevenantEmulator", "revenant-session", "revenant-emulator")
+    add_packages("emulator-guest-release", "firmware-tools")
+    on_build(function (target)
+        import("bundle")
+        bundle.assemble(target)
+    end)
+
+target("emulator_bundle_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("test/bundle_contents_test.cpp")
+    add_deps("RevenantEmulator.app", {inherit = false})
+    add_packages("emulator-guest-release")
+    after_load(function (target)
+        import("core.project.project")
+        local built = path.absolute(project.target("revenant-emulator"):targetdir())
+        local helpers = path.join(built, "RevenantEmulator.app", "Contents", "Helpers")
+        local libexec = path.absolute(path.join(target:pkg("emulator-guest-release"):installdir(), "private", "var", "revenant", "libexec"))
+        target:add("defines", "REVENANT_BUNDLE_HELPERS=\"" .. helpers .. "\"")
+        target:add("defines", "REVENANT_GUEST_LIBEXEC=\"" .. libexec .. "\"")
+        target:add("defines", "REVENANT_BUILT_EMULATOR=\"" .. path.absolute(path.join(project.target("emulator"):targetdir(), "emulator")) .. "\"")
+        target:add("defines", "REVENANT_BUILT_SESSION=\"" .. path.join(built, "revenant-session") .. "\"")
+        target:add("defines", "REVENANT_BUILT_CLI=\"" .. path.join(built, "revenant-emulator") .. "\"")
+    end)
+    add_tests("bundle_contents")

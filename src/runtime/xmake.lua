@@ -31,6 +31,13 @@ target("emulator_runtime_guest_timing_test")
     add_deps("emulator_runtime", "emulator_kernel")
     add_tests("runtime.guest_timing")
 
+target("emulator_runtime_realtime_pacer_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("test/realtime_pacer_test.cpp")
+    add_deps("emulator_runtime")
+    add_tests("runtime.realtime_pacer")
+
 target("emulator_runtime_session_snapshot_test")
     set_kind("binary")
     set_default(false)
