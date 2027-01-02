@@ -66,6 +66,31 @@ A session's copy of the root is prepared when it starts, as the toolchain's emul
   `cs_enforcement_disable=1`: the kernel accepts it, and the install path needs no boot argument either. installd refuses
   an ad-hoc application when it installs one itself, which is why the host copies the application and the guest does the rest.
 
+## Reaching the root from the host
+
+The session's root is a copy the guest can change at any time, so the host never follows a path in it by name. `RootFolder`
+(`src/session_client/rootfs.cpp`) resolves each component from a directory descriptor with `AT_SYMLINK_NOFOLLOW` and
+`O_NOFOLLOW`. A link the firmware has is followed inside the root, as a chroot would: an absolute link restarts at the root,
+and `..` above the root stays there. A link the guest made is followed by the same rule, never out of the root.
+
+- Reads and writes open without blocking and check that the descriptor is a regular file before they read or truncate, so a
+  FIFO at a name cannot hang the host. A read refuses more than 16 MiB.
+- A deb's folders keep the modes the package gives them: a folder that does not exist is made owner-only, then given its
+  package mode after its contents are placed; a folder that already exists keeps its own mode.
+
+## Requests to the guest
+
+A request is a file in `/private/var/revenant/install/requests`. The guest reads each `<token>.request` by name and writes
+`<token>.result` (and any output: `.apps`, `.state`, `.log`) when it is done. It never removes any of them, so the host owns
+their cleanup:
+
+- The host reads an answer before it removes anything. An unanswered request is withdrawn by unlinking it, which is atomic for
+  the guest. An answer that arrives during the withdrawal is used. The guest has no step that claims a request, so a request
+  the guest read just before the withdrawal cannot be told apart from one it did not read; the host reports the latter.
+- Every request ends with a `deadline=` line (Unix seconds). The guest ignores it. A request whose deadline has passed, and
+  any output whose request is gone, is swept by the next request. A temporary (`.tmp`) is swept once it is older than ten
+  minutes, so a write in progress is never removed.
+
 ## Limits
 
 - A host-backed root cannot take root ownership: the guest's `lchown` is best effort, and the owner the host shows is the

@@ -1,8 +1,6 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
-//
-// Reach guest paths under a session's copy of the root file system without leaving it: every link is resolved inside the root, as a chroot would.
 
 #pragma once
 
