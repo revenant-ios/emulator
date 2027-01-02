@@ -15,7 +15,7 @@ local toolchain = "4045ece1f87b7dabdfc3a6611419f5e8c96b160e"
 
 add_repositories("toolchain-index https://github.com/revenant-ios/toolchain.git main")
 add_addons("toolchain " .. toolchain)
-add_repositories("revenant https://github.com/revenant-ios/revenant.git main")
+add_repositories("revenant https://github.com/revenant-ios/revenant.git 0c6001b7b")
 includes("@addon/toolchain/toolchain")
 
 target("emulator_firmware_recipe")
@@ -57,7 +57,7 @@ option("emulator_dynarmic_test_emit_failure")
 option_end()
 
 local host = {plat = "macosx", arch = "arm64"}
-add_requires("revenant@emulator-guest-release 1.0.1", table.join(host, {alias = "emulator-guest-release"}))
+add_requires("revenant@emulator-guest-release 1.0.2", table.join(host, {alias = "emulator-guest-release"}))
 add_requires("revenant@dynarmic 6.7.0", table.join(host, {alias = "dynarmic",
              configs = {test_emit_failure = has_config("emulator_dynarmic_test_emit_failure")}}))
 add_requires("revenant@boost 1.81.0", table.join(host, {alias = "boost"}))
