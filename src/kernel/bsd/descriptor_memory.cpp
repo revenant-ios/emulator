@@ -1028,6 +1028,11 @@ void CompatibilityKernel::dispatch_bsd_descriptor_memory(
                 bsd_error(cpu, bsd_support::bad_file_descriptor);
                 return;
             }
+            if ((hfs_volumes_.for_guest_path(file->second.native()).mount_flags &
+                    hfs::mount_content_protection) == 0U) {
+                bsd_error(cpu, bsd_support::operation_not_supported);
+                return;
+            }
             {
                 const std::lock_guard filesystem_lock {
                     shared_state_->filesystem_mutex
