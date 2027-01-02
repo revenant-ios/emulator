@@ -410,9 +410,10 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                     return
                 }
                 if FileManager.default.fileExists(atPath: destination.path) {
-                    try FileManager.default.removeItem(at: destination)
+                    _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
+                } else {
+                    try FileManager.default.moveItem(at: temporary, to: destination)
                 }
-                try FileManager.default.moveItem(at: temporary, to: destination)
             } catch {
                 DispatchQueue.main.async {
                     Problem.present(error, in: self.window)
