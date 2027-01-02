@@ -95,3 +95,47 @@ The emulator itself also dumps `threads` of any process that dies on a signal.
 * `$TMPDIR/emulator-shared-cache-<uid>/`: content-addressed copies of mapped guest files, designed to
   be shared by all runs.
 * Guest trees must live in `*.noindex` folders, which Spotlight does not index.
+
+## Typing (planned with the iLEmu switch; not shipped)
+
+The current emulator has no text command: `request "text ..."` is refused as an unknown command, and the
+app, the CLI and MCP have no key or typing path. This section is the contract that the switch to iLEmu
+brings, taken from its source (`app/control/live_control.cpp`, `src/runtime/emulator_session.cpp`,
+`src/kernel/mach/input/graphics_services_keyboard.cpp`, `src/foundation/include/foundation/text_input.hpp`).
+Nothing in the app, the CLI or MCP may be wired to it before the switch lands.
+
+### Commands on the control channel
+
+* `text PAYLOAD`: PAYLOAD is everything after the first space, with its spaces kept. It is UTF-8 and at most
+  64 KiB. It carries no line break and no other control character; a newline is sent as `key return`.
+  Empty, invalid UTF-8, a lone surrogate or a NUL byte is rejected as a whole, never typed partly.
+* `key backspace`, `key return`, `key tab`: the three editing keys. Any other key name is an error line:
+  `key requires backspace, return or tab`.
+
+Text is committed text: it reaches the firmware as GraphicsServices keyboard records, and the firmware
+owns decoding and editing. The route exists only while the display is powered and the device's input
+profile has a keyboard wire format; otherwise the command is rejected, never queued.
+
+### Replies
+
+Every command answers with a control line in the command's reply:
+
+| outcome | line |
+| --- | --- |
+| queued | `[control] text queued` |
+| refused: display off, invalid payload, or no keyboard route for the device | `[control] text rejected: invalid text or unavailable input route` |
+| bad `key` name | `key requires backspace, return or tab` (error line, nothing queued) |
+
+### How the host calls it (planned)
+
+* Client library: a `request` operation with `command` set to `text PAYLOAD` or `key KEY`, the same call
+  that subscribes to frames. The reply's control line decides success; a `rejected` line is an error.
+* CLI: `revenant-emulator type TEXT [--session SEL]` and `revenant-emulator key KEY [--session SEL]`.
+  Exit 1 on a rejected or error line, and the line is printed.
+* MCP: tools `type_text` (text, session) and `press_key` (key, session), with the same replies.
+* App: the session window sends `type_text` for committed characters and `press_key` for the three keys
+  once the switch has shipped. Until then the window has no key handler and no menu item for typing.
+
+### Unproved until the switch
+
+The route is only shown in the source; no run of this repository has typed into a guest yet.
