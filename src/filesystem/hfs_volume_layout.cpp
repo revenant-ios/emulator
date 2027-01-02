@@ -62,6 +62,8 @@ namespace {
         auto result = mount_local;
         if (mount_point == "/")
             result |= mount_rootfs;
+        else
+            result |= mount_content_protection;
         std::size_t cursor = 0;
         while (cursor <= options.size()) {
             const auto separator = options.find(',', cursor);

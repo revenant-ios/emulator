@@ -18,6 +18,8 @@
 
 namespace emulator::hfs {
 
+inline constexpr std::uint32_t mount_content_protection = 0x00000080U;
+
 class VolumeLayout {
 public:
     VolumeLayout(std::filesystem::path rootfs, std::uint64_t storage_bytes);

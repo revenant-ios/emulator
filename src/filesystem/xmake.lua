@@ -42,3 +42,14 @@ target("emulator_filesystem_file_id_test")
         opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("file-id")}
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
+
+target("emulator_filesystem_volume_protection_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("test/volume_protection_test.cpp")
+    add_deps("emulator_filesystem")
+    add_tests("filesystem.volume_protection")
+    on_test(function (target, opt)
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("volume-protection")}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
