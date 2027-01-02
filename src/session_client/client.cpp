@@ -1032,49 +1032,6 @@ namespace {
         }
     }
 
-    struct ArchiveMember {
-        std::string name;
-        std::string bytes;
-    };
-
-    std::vector<ArchiveMember> ar_members(const std::filesystem::path& archive)
-    {
-        std::vector<ArchiveMember> members;
-        const auto text = read_file_text(archive);
-        if (text.compare(0, 8, "!<arch>\n") != 0)
-            return members;
-        std::string long_names;
-        std::size_t offset = 8;
-        while (offset + 60 <= text.size()) {
-            auto name = text.substr(offset, 16);
-            auto size = static_cast<std::size_t>(std::stoull(text.substr(offset + 48, 10)));
-            offset += 60;
-            if (name.starts_with("#1/")) {
-                const auto length = static_cast<std::size_t>(std::stoull(name.substr(3)));
-                name = text.substr(offset, length);
-                name = name.substr(0, name.find('\0'));
-                offset += length;
-                size -= length;
-            } else if (name.starts_with("//")) {
-                long_names = text.substr(offset, size);
-                offset += size + (size % 2U);
-                continue;
-            } else if (name.starts_with("/") && name.size() > 1 && name[1] >= '0' && name[1] <= '9') {
-                const auto start = static_cast<std::size_t>(std::stoull(name.substr(1)));
-                const auto end = long_names.find("/\n", start);
-                name = long_names.substr(start, end == std::string::npos ? std::string::npos : end - start);
-            } else {
-                name = name.substr(0, name.find_last_not_of(" /") + 1U);
-            }
-            if (offset + size > text.size())
-                break;
-            if (name != "__.SYMDEF" && name != "__.SYMDEF SORTED")
-                members.push_back({ name, text.substr(offset, size) });
-            offset += size + (size % 2U);
-        }
-        return members;
-    }
-
     std::vector<std::string> archive_entries(const std::filesystem::path& archive);
 
     std::optional<std::string> normalized_inside(const std::string& base, const std::string& target)

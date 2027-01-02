@@ -304,6 +304,83 @@ PackageInfo inspect_package(const std::filesystem::path& package)
     return info;
 }
 
+namespace {
+
+    constexpr std::size_t ar_header_bytes = 60;
+
+    std::optional<std::size_t> ar_number(std::string_view field)
+    {
+        const auto end = field.find_last_not_of(' ');
+        if (end == std::string_view::npos)
+            return std::nullopt;
+        const auto digits = field.substr(0, end + 1U);
+        if (digits.size() > 18U || digits.find_first_not_of("0123456789") != std::string_view::npos)
+            return std::nullopt;
+        std::size_t value = 0;
+        for (const auto digit : digits)
+            value = value * 10U + static_cast<std::size_t>(digit - '0');
+        return value;
+    }
+
+    [[noreturn]] void refuse_archive(const std::string& reason)
+    {
+        throw RefusedError { "the package archive " + reason + ", so it is refused" };
+    }
+
+}
+
+std::vector<ArchiveMember> ar_members(const std::filesystem::path& archive)
+{
+    std::vector<ArchiveMember> members;
+    std::ifstream input { archive, std::ios::binary };
+    const std::string text { std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> { } };
+    if (text.compare(0, 8, "!<arch>\n") != 0)
+        return members;
+    std::string long_names;
+    std::size_t offset = 8;
+    while (offset < text.size()) {
+        if (text.size() - offset < ar_header_bytes)
+            refuse_archive("has a truncated member header");
+        auto name = text.substr(offset, 16);
+        const auto declared = ar_number(std::string_view { text }.substr(offset + 48, 10));
+        if (!declared || text.compare(offset + 58, 2, "`\n") != 0)
+            refuse_archive("has a member header with no valid size");
+        offset += ar_header_bytes;
+        std::size_t size = *declared;
+        if (name.starts_with("#1/")) {
+            const auto name_length = ar_number(std::string_view { name }.substr(3));
+            if (!name_length || *name_length > size || *name_length > text.size() - offset)
+                refuse_archive("has a member name that runs past its member");
+            name = text.substr(offset, *name_length);
+            name = name.substr(0, name.find('\0'));
+            offset += *name_length;
+            size -= *name_length;
+        } else if (name.starts_with("//")) {
+            if (size > text.size() - offset)
+                refuse_archive("has a member that runs past the end of the file");
+            long_names = text.substr(offset, size);
+            offset += size + (size % 2U);
+            continue;
+        } else if (name.starts_with("/") && name.size() > 1U && name[1] >= '0' && name[1] <= '9') {
+            const auto start = ar_number(std::string_view { name }.substr(1));
+            if (!start || *start >= long_names.size())
+                refuse_archive("names a long name outside its name table");
+            const auto end = long_names.find("/\n", *start);
+            if (end == std::string::npos)
+                refuse_archive("has a long name that is not terminated");
+            name = long_names.substr(*start, end - *start);
+        } else {
+            name = name.substr(0, name.find_last_not_of(" /") + 1U);
+        }
+        if (size > text.size() - offset)
+            refuse_archive("has a member that runs past the end of the file");
+        if (name != "__.SYMDEF" && name != "__.SYMDEF SORTED")
+            members.push_back({ name, text.substr(offset, size) });
+        offset += size + (size % 2U);
+    }
+    return members;
+}
+
 void refuse_unsafe_tree(const std::filesystem::path& folder)
 {
     constexpr std::uintmax_t maximum_bytes = 2ULL * 1024 * 1024 * 1024;

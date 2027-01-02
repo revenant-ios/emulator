@@ -51,6 +51,12 @@ struct ApplicationInfo {
 [[nodiscard]] std::string plist_value(const std::filesystem::path& plist, std::string_view key);
 [[nodiscard]] ApplicationInfo application_info(const std::filesystem::path& bundle);
 [[nodiscard]] PackageInfo inspect_package(const std::filesystem::path& package);
+struct ArchiveMember {
+    std::string name;
+    std::string bytes;
+};
+
+[[nodiscard]] std::vector<ArchiveMember> ar_members(const std::filesystem::path& archive);
 [[nodiscard]] std::string encrypted_app_refusal(std::string_view name);
 void refuse_unsafe_tree(const std::filesystem::path& folder);
 void check_deb_data_archive(const std::filesystem::path& archive);
