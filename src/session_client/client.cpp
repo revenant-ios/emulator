@@ -520,7 +520,7 @@ JsonValue Connection::request(std::string_view command, std::chrono::millisecond
     {
         std::lock_guard lock { impl_->mutex };
         if (impl_->closed)
-            throw ClientError { "the session has closed the connection" };
+            throw ClientError { "the connection to the session was lost" };
         id = impl_->next_id++;
     }
     auto envelope = JsonValue::object();
@@ -554,7 +554,7 @@ JsonValue Connection::request(std::string_view command, std::chrono::millisecond
     if (!ready)
         throw ClientError { "no reply to '" + std::string { command } + "' within " +
                             std::to_string(timeout.count()) + " ms" };
-    throw ClientError { "the session closed the connection before replying to '" + std::string { command } + "'" };
+    throw ClientError { "the connection to the session was lost before it replied to '" + std::string { command } + "'" };
 }
 
 std::optional<JsonValue> Connection::next_event(std::chrono::milliseconds timeout)
@@ -640,7 +640,7 @@ JsonValue execute(Connection& connection, std::string_view operation, const Json
             if (!event || event->find("type")->as_string() == nullptr)
                 continue;
             if (*event->find("type")->as_string() == "closed")
-                throw ClientError { "the session closed while settling" };
+                throw ClientError { "the connection to the session was lost while settling" };
             if (*event->find("type")->as_string() == "record" && event->find("text") && event->find("text")->as_string() &&
                 *event->find("text")->as_string() == "[transition] settle-timeout id=" + id)
                 throw ClientError { "the display did not settle before the session's deadline" };

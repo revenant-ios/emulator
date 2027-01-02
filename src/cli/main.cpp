@@ -329,8 +329,14 @@ int command_log(const Arguments& arguments)
         if (!event)
             continue;
         const auto* type = event->find("type");
-        if (type && type->as_string() && *type->as_string() == "closed")
+        if (type && type->as_string() && *type->as_string() == "bye") {
+            std::cerr << "the session has ended\n";
             return exit_ok;
+        }
+        if (type && type->as_string() && *type->as_string() == "closed") {
+            std::cerr << "error: the connection to the session was lost; the session may still be running\n";
+            return exit_system;
+        }
         if (type && type->as_string() && *type->as_string() == "record" && event->find("text")->as_string()) {
             if (arguments.flag("--json"))
                 print_json(*event);
