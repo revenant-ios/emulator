@@ -11,6 +11,28 @@ enum SizeState {
     case failed(String)
 }
 
+enum FirmwareSizes {
+    private static let lock = NSLock()
+    private static var known: [String: UInt64] = [:]
+
+    static func cached(_ path: String) -> UInt64? {
+        lock.lock()
+        defer { lock.unlock() }
+        return known[path]
+    }
+
+    static func measure(_ path: String) throws -> UInt64 {
+        if let bytes = cached(path) {
+            return bytes
+        }
+        let bytes = UInt64(try Client.object("folder_bytes", ["path": path]).number("bytes") ?? 0)
+        lock.lock()
+        known[path] = bytes
+        lock.unlock()
+        return bytes
+    }
+}
+
 final class FirmwareRow {
     private(set) var item: FirmwareItem
     var size = SizeState.unknown
@@ -237,12 +259,12 @@ final class NewSessionController: NSWindowController {
         row.size = .calculating
         let path = row.item.rootfs
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let result = Result { try Client.object("folder_bytes", ["path": path]).number("bytes") }
+            let result = Result { try FirmwareSizes.measure(path) }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 switch result {
                 case .success(let bytes):
-                    row.size = .bytes(UInt64(bytes ?? 0))
+                    row.size = .bytes(bytes)
                 case .failure(let error):
                     row.size = .failed(Problem(error).title)
                 }
@@ -253,6 +275,10 @@ final class NewSessionController: NSWindowController {
 
     private func start(_ row: FirmwareRow) {
         guard !busy, row.item.state == .installed, row.item.startable else { return }
+        if let bytes = FirmwareSizes.cached(row.item.rootfs) {
+            row.size = .bytes(bytes)
+            return
+        }
         setBusy("Starting \(DeviceNames.name(for: row.item.device))…")
         let arguments: [String: Any] = [
             "device": row.item.device,
