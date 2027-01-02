@@ -55,6 +55,21 @@ void check_control_text(std::string_view name, std::string_view text)
     }
 }
 
+void check_guest_text(std::string_view name, std::string_view text)
+{
+    check_control_text(name, text);
+    for (const auto* separator : { "\xc2\x85", "\xe2\x80\xa8", "\xe2\x80\xa9" }) {
+        if (text.find(separator) != std::string_view::npos)
+            throw RefusedError { "argument " + std::string { name } + " holds a line separator, so it is refused" };
+    }
+}
+
+void check_bundle_identifier(std::string_view identifier)
+{
+    if (identifier.empty() || identifier.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_") != std::string_view::npos)
+        throw RefusedError { "the bundle identifier " + std::string { identifier } + " is not made of letters, digits, '.', '-' and '_'" };
+}
+
 namespace {
 
     using Clock = std::chrono::steady_clock;
@@ -1182,6 +1197,8 @@ namespace {
         const auto name = app.display_name;
         if (app.bundle_identifier.empty() || app.executable_name.empty())
             throw RefusedError { bundle.filename().string() + " has no CFBundleIdentifier or CFBundleExecutable, so it is not an application" };
+        check_bundle_identifier(app.bundle_identifier);
+        check_guest_text("application folder", bundle.filename().string());
         if (!plain_file_name(app.executable_name))
             throw RefusedError { name + " names as its executable " + app.executable_name + ", which is not one plain file name, so it is refused" };
         if (!app.slices)
@@ -1238,6 +1255,7 @@ namespace {
         const auto folder = install_folder_of(session);
         const auto rootfs = rootfs_of(session);
         if (std::filesystem::is_regular_file(rootfs / "usr" / "bin" / "dpkg")) {
+            check_guest_text("package file", package.filename().string());
             const auto token = random_token();
             const auto staged = folder / "staging" / token;
             std::filesystem::create_directories(staged);
@@ -1297,12 +1315,15 @@ namespace {
         for (auto entry : archive_entries(data_archive)) {
             while (entry.size() > 1 && entry.back() == '/')
                 entry.pop_back();
-            check_control_text("package path", entry);
+            check_guest_text("package path", entry);
             if (!std::filesystem::exists(rootfs / entry) && !std::filesystem::is_symlink(rootfs / entry))
                 created.push_back(entry);
         }
         if (!capture_output("/bin/cp", { "-Rp", staging_data.string() + "/.", rootfs.string() }))
             throw RefusedError { "cannot place the data of " + package.filename().string() + " into " + rootfs.string() };
+        if (identifier.empty())
+            throw RefusedError { package.filename().string() + " names no Package, so it is refused" };
+        check_guest_text("package name", identifier);
         std::string body = "kind=refresh\nidentifier=" + identifier + "\n";
         for (const auto& entry : created)
             body += "entry=/" + entry + "\n";
@@ -1358,7 +1379,7 @@ InstallResult install_package(const SessionRecord& session, const std::filesyste
 GuestAnswer launch_application(const SessionRecord& session, std::string_view bundle_identifier,
     std::chrono::milliseconds timeout)
 {
-    check_control_text("bundle identifier", bundle_identifier);
+    check_bundle_identifier(bundle_identifier);
     return ask_guest(session, "kind=launch\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
 }
 
@@ -1386,7 +1407,7 @@ namespace {
 GuestAnswer quit_application(const SessionRecord& session, std::string_view bundle_identifier,
     std::chrono::milliseconds timeout)
 {
-    check_control_text("bundle identifier", bundle_identifier);
+    check_bundle_identifier(bundle_identifier);
     leave_front(session, bundle_identifier, timeout);
     return ask_guest(session, "kind=quit\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
 }
@@ -1394,7 +1415,7 @@ GuestAnswer quit_application(const SessionRecord& session, std::string_view bund
 GuestAnswer delete_application(const SessionRecord& session, std::string_view bundle_identifier,
     std::chrono::milliseconds timeout)
 {
-    check_control_text("bundle identifier", bundle_identifier);
+    check_bundle_identifier(bundle_identifier);
     leave_front(session, bundle_identifier, timeout);
     return ask_guest(session, "kind=delete\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
 }

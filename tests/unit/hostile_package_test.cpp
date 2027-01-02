@@ -27,8 +27,18 @@ void check(bool condition, const char* expression, int line)
 #define CHECK(expression) check((expression), #expression, __LINE__)
 
 const char* generator = R"PY(
-import os, sys, zipfile
+import os, plistlib, sys, zipfile
 root = sys.argv[1]
+def folder(name, identifier):
+    path = os.path.join(root, "folders", name)
+    os.makedirs(path)
+    with open(os.path.join(path, "Info.plist"), "wb") as output:
+        plistlib.dump({"CFBundleIdentifier": identifier, "CFBundleExecutable": "Demo",
+            "CFBundleDisplayName": "Hostile"}, output)
+folder("newline.app", "org.example\nkind=launch")
+folder("separator.app", "org.example\u2028kind=launch")
+folder("slash.app", "org.example/../kind")
+folder("name\u2028separator.app", "org.example.folder")
 def plist(identifier, executable):
     return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
         "<plist version=\"1.0\"><dict>\n"
@@ -117,6 +127,25 @@ int main(int argc, char** argv)
     CHECK(!emulator::client::plain_file_name(".."));
     CHECK(!emulator::client::plain_file_name(""));
     CHECK(emulator::client::plain_file_name("Demo"));
+
+    for (const auto* name : { "newline.app", "separator.app", "slash.app", "name\u2028separator.app" }) {
+        bool folder_refused = false;
+        try {
+            static_cast<void>(emulator::client::install_package(session, root / "folders" / name, std::chrono::seconds { 1 }));
+        } catch (const emulator::client::RefusedError&) {
+            folder_refused = true;
+        }
+        CHECK(folder_refused);
+    }
+    CHECK(!std::filesystem::exists(root / "run" / "rootfs" / "Applications"));
+
+    bool identifier_refused = false;
+    try {
+        static_cast<void>(emulator::client::launch_application(session, "org.example\nkind=apps", std::chrono::seconds { 1 }));
+    } catch (const emulator::client::RefusedError&) {
+        identifier_refused = true;
+    }
+    CHECK(identifier_refused);
 
     if (failures == 0)
         std::printf("HOSTILE_PACKAGE_TEST passed\n");
