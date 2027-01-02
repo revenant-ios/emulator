@@ -103,6 +103,13 @@ target("emulator_kernel_bookkeeping_snapshot_test")
     add_deps("emulator_kernel")
     add_tests("kernel.bookkeeping_snapshot")
 
+target("emulator_kernel_getgroups_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("test/getgroups_test.cpp")
+    add_deps("emulator_kernel")
+    add_tests("kernel.getgroups")
+
 target("emulator_kernel_shared_state_snapshot_test")
     set_kind("binary")
     set_default(false)
