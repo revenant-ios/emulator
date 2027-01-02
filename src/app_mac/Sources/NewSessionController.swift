@@ -117,6 +117,7 @@ final class NewSessionController: NSWindowController {
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
     private let spinner = NSProgressIndicator()
     private let statusLabel = NSTextField(labelWithString: "")
+    private let failureLabel = NSTextField(wrappingLabelWithString: "")
     private var rows: [FirmwareRow] = []
     private var rowViews: [String: ReleaseRow] = [:]
     private var overlaid: Set<String> = []
@@ -187,7 +188,11 @@ final class NewSessionController: NSWindowController {
         statusLabel.autoresizingMask = [.width]
         [addButton, spinner, statusLabel, cancelButton].forEach { footer.addSubview($0) }
 
+        failureLabel.font = .systemFont(ofSize: 12)
+        failureLabel.textColor = .systemRed
+        failureLabel.isHidden = true
         content.addSubview(scroll)
+        content.addSubview(failureLabel)
         content.addSubview(footer)
         window.contentView = content
         updateButtons()
@@ -249,9 +254,29 @@ final class NewSessionController: NSWindowController {
         updateButtons()
     }
 
+    private var bannerHeight: CGFloat {
+        guard !failureLabel.isHidden, let cell = failureLabel.cell else { return 0 }
+        return cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: Self.width - 32, height: .greatestFiniteMagnitude)).height + 12
+    }
+
+    private func layoutContent() {
+        guard let content = window?.contentView else { return }
+        let banner = bannerHeight
+        let bodyHeight = content.bounds.height
+        scroll.frame = NSRect(x: 0, y: Self.footerHeight + banner, width: Self.width, height: max(bodyHeight - Self.footerHeight - banner, 0))
+        failureLabel.frame = NSRect(x: 16, y: Self.footerHeight + 6, width: Self.width - 32, height: max(banner - 12, 0))
+    }
+
+    private func showFailure(_ text: String?) {
+        failureLabel.stringValue = text ?? ""
+        failureLabel.isHidden = text == nil
+        resizeToContent()
+    }
+
     private func resizeToContent() {
-        let height = min(max(list.contentHeight + Self.footerHeight, Self.minimumHeight), Self.maximumHeight)
+        let height = min(max(list.contentHeight + Self.footerHeight + bannerHeight, Self.minimumHeight), Self.maximumHeight)
         window?.setContentSize(NSSize(width: Self.width, height: height))
+        layoutContent()
     }
 
     private func updateButtons() {
@@ -332,6 +357,7 @@ final class NewSessionController: NSWindowController {
 
     private func download(_ row: FirmwareRow) {
         guard !busy, row.item.state == .notDownloaded, row.item.startable else { return }
+        showFailure(nil)
         FirmwareDownloads.shared.start(device: row.item.device, release: row.item.release,
                                        folder: defaults.applicationFirmwareFolder, total: row.item.downloadBytes ?? 0)
         applyDownloads()
@@ -374,8 +400,9 @@ final class NewSessionController: NSWindowController {
     }
 
     @objc private func downloadFailed(_ notification: Notification) {
-        statusLabel.stringValue = "Download failed."
-        FirmwareDownloads.present(notification, in: window)
+        let title = notification.userInfo?["title"] as? String ?? ""
+        let reason = notification.userInfo?["reason"] as? String ?? ""
+        showFailure("\(title) \(reason)")
     }
 
     @objc private func cancel(_ sender: Any?) {
