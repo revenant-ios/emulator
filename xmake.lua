@@ -15,7 +15,7 @@ local toolchain = "4045ece1f87b7dabdfc3a6611419f5e8c96b160e"
 
 add_repositories("toolchain-index https://github.com/revenant-ios/toolchain.git main")
 add_addons("toolchain " .. toolchain)
-add_repositories("revenant https://github.com/revenant-ios/revenant.git d4ae4c8e066decf69b584aeb2aaa4a61bc4deb6c")
+add_repositories("revenant https://github.com/revenant-ios/revenant.git main")
 includes("@addon/toolchain/toolchain")
 
 target("emulator_firmware_recipe")
