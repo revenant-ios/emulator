@@ -78,9 +78,7 @@ final class DeviceStateStore {
             let result = Result { try Client.object("device_state", ["session": session]) }
             DispatchQueue.main.async {
                 self.pending.remove(session)
-                if case .success(let reply) = result, let state = DeviceState(reply) {
-                    self.states[session] = state
-                }
+                self.states[session] = (try? result.get()).flatMap { DeviceState($0) }
                 NotificationCenter.default.post(name: DeviceStateStore.didChange, object: nil, userInfo: ["session": session])
             }
         }
