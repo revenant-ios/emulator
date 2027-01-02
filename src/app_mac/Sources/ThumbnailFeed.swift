@@ -124,8 +124,10 @@ private final class Thumbnailer {
                       let image = Self.thumbnail(data) else { continue }
                 deliver(id, image)
                 delivered = true
-            case "bye", "closed":
+            case "bye":
                 return .ended
+            case "closed":
+                return .interrupted(delivered: delivered)
             default:
                 continue
             }
