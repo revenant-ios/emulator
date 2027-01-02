@@ -5,11 +5,14 @@
 import AppKit
 
 final class LogController: NSWindowController, NSWindowDelegate {
+    static let maximumLines = 2000
+
     private weak var live: LiveSessionController?
     private let onClose: () -> Void
     private let scroll: NSScrollView
     private let textView: NSTextView
     private let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    private var lineCount = 0
 
     init(live: LiveSessionController, title: String, onClose: @escaping () -> Void) {
         self.live = live
@@ -47,9 +50,23 @@ final class LogController: NSWindowController, NSWindowDelegate {
     }
 
     func append(_ line: String) {
-        let text = NSAttributedString(string: line + "\n", attributes: [.font: font, .foregroundColor: NSColor.textColor])
-        textView.textStorage?.append(text)
-        textView.scrollToEndOfDocument(nil)
+        guard let storage = textView.textStorage else { return }
+        let atEnd = scroll.documentVisibleRect.maxY >= textView.frame.maxY - 8
+        storage.append(NSAttributedString(string: line + "\n", attributes: [.font: font, .foregroundColor: NSColor.textColor]))
+        lineCount += 1
+        let excess = lineCount - Self.maximumLines
+        if excess > 0 {
+            let text = storage.string as NSString
+            var end = 0
+            for _ in 0..<excess {
+                end = text.range(of: "\n", options: [], range: NSRange(location: end, length: text.length - end)).location + 1
+            }
+            storage.deleteCharacters(in: NSRange(location: 0, length: end))
+            lineCount = Self.maximumLines
+        }
+        if atEnd {
+            textView.scrollToEndOfDocument(nil)
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
