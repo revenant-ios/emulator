@@ -58,6 +58,8 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         collection.openSelected = { [weak self] in self?.openSelectedSession(nil) }
         NotificationCenter.default.addObserver(self, selector: #selector(activityChanged(_:)),
                                                name: SessionActivity.didChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(downloadFailed(_:)),
+                                               name: FirmwareDownloads.didFail, object: nil)
         window.initialFirstResponder = collection
 
         scroll.documentView = collection
@@ -126,6 +128,15 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         installing[id] = text
         guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
         (collection.item(at: IndexPath(item: index, section: 0)) as? SessionItem)?.setInstalling(text)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func downloadFailed(_ notification: Notification) {
+        guard newSessionController == nil else { return }
+        FirmwareDownloads.present(notification, in: window)
     }
 
     @objc private func occlusionChanged(_ notification: Notification) {
