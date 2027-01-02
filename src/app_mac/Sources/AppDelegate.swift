@@ -135,8 +135,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let device = NSMenu(title: "Device")
         device.addItem(withTitle: "Home", action: #selector(LiveSessionController.home(_:)), keyEquivalent: "h")
-        device.addItem(withTitle: "Lock", action: #selector(LiveSessionController.lock(_:)), keyEquivalent: "l")
-        device.addItem(withTitle: "Unlock", action: #selector(LiveSessionController.unlock(_:)), keyEquivalent: "u")
+        device.addItem(withTitle: "Lock", action: #selector(LiveSessionController.toggleLock(_:)), keyEquivalent: "l")
+        device.addItem(withTitle: "Quit Application", action: #selector(LiveSessionController.quitFrontApplication(_:)), keyEquivalent: "")
         device.addItem(NSMenuItem.separator())
         device.addItem(withTitle: "Volume Up", action: #selector(LiveSessionController.volumeUp(_:)), keyEquivalent: "+")
         device.addItem(withTitle: "Volume Down", action: #selector(LiveSessionController.volumeDown(_:)), keyEquivalent: "-")

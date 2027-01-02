@@ -1,0 +1,53 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Foundation
+
+struct DeviceState {
+    let supported: Bool
+    let front: String
+    let locked: Bool
+    let passcode: Bool
+
+    init?(_ reply: [String: Any]) {
+        guard let supported = reply.flag("supported") else { return nil }
+        self.supported = supported
+        front = reply.text("front") ?? ""
+        locked = reply.flag("locked") ?? false
+        passcode = reply.flag("passcode") ?? false
+    }
+
+    var frontApplication: String? {
+        front.isEmpty || front == DeviceStateStore.springBoard ? nil : front
+    }
+}
+
+final class DeviceStateStore {
+    static let shared = DeviceStateStore()
+    static let didChange = Notification.Name("revenant.device-state.changed")
+    static let springBoard = "com.apple.springboard"
+
+    private var states: [String: DeviceState] = [:]
+    private var pending: Set<String> = []
+
+    private init() { }
+
+    func state(_ session: String) -> DeviceState? {
+        states[session]
+    }
+
+    func refresh(_ session: String) {
+        guard pending.insert(session).inserted else { return }
+        DispatchQueue.global(qos: .utility).async {
+            let result = Result { try Client.object("device_state", ["session": session]) }
+            DispatchQueue.main.async {
+                self.pending.remove(session)
+                if case .success(let reply) = result, let state = DeviceState(reply) {
+                    self.states[session] = state
+                }
+                NotificationCenter.default.post(name: DeviceStateStore.didChange, object: nil, userInfo: ["session": session])
+            }
+        }
+    }
+}

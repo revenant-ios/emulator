@@ -4,18 +4,27 @@
 
 import AppKit
 
-final class SessionMenu: NSObject {
+final class SessionMenu: NSObject, NSMenuDelegate {
     let session: SessionInfo
     private weak var window: NSWindow?
     private let onOpen: (() -> Void)?
     private let onDetails: (() -> Void)?
     private(set) var applications: [[String: Any]] = []
+    private weak var lockItem: NSMenuItem?
+    private weak var quitItem: NSMenuItem?
 
     init(session: SessionInfo, window: NSWindow?, onOpen: (() -> Void)?, onDetails: (() -> Void)?) {
         self.session = session
         self.window = window
         self.onOpen = onOpen
         self.onDetails = onDetails
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(stateChanged(_:)),
+                                               name: DeviceStateStore.didChange, object: nil)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     func loadApplications(completion: @escaping () -> Void) {
@@ -25,19 +34,52 @@ final class SessionMenu: NSObject {
             let list = reply?["applications"] as? [[String: Any]] ?? []
             DispatchQueue.main.async {
                 self?.applications = list
+                self?.applyState()
                 completion()
             }
         }
     }
 
+    func menuWillOpen(_ menu: NSMenu) {
+        applyState()
+        DeviceStateStore.shared.refresh(session.id)
+    }
+
+    @objc private func stateChanged(_ notification: Notification) {
+        guard (notification.userInfo?["session"] as? String) == session.id else { return }
+        applyState()
+    }
+
+    private func applyState() {
+        let state = DeviceStateStore.shared.state(session.id)
+        let locked = state?.supported == true && state?.locked == true
+        lockItem?.title = locked ? "Unlock" : "Lock"
+        let front = state?.supported == true ? state?.frontApplication : nil
+        if let front {
+            quitItem?.title = "Quit \(applicationName(front))"
+            quitItem?.representedObject = front
+            quitItem?.isHidden = false
+        } else {
+            quitItem?.representedObject = nil
+            quitItem?.isHidden = true
+        }
+    }
+
+    private func applicationName(_ identifier: String) -> String {
+        applications.first(where: { ($0["identifier"] as? String) == identifier }).map { name($0) } ?? identifier
+    }
+
     func menu(grid: Bool) -> NSMenu {
         let menu = NSMenu(title: session.displayName)
+        menu.delegate = self
         if grid {
             add(menu, "Open", #selector(openSession(_:)))
             menu.addItem(NSMenuItem.separator())
         }
         add(menu, "Home", #selector(home(_:)))
-        add(menu, "Lock", #selector(lock(_:)))
+        lockItem = add(menu, "Lock", #selector(toggleLock(_:)))
+        quitItem = add(menu, "Quit", #selector(quitFront(_:)))
+        quitItem?.isHidden = true
         add(menu, "Save Screenshot…", #selector(screenshot(_:)))
         add(menu, "Install App…", #selector(install(_:)))
         menu.addItem(NSMenuItem.separator())
@@ -51,13 +93,16 @@ final class SessionMenu: NSObject {
         }
         menu.addItem(NSMenuItem.separator())
         add(menu, "Stop Session", #selector(stop(_:)))
+        applyState()
         return menu
     }
 
-    private func add(_ menu: NSMenu, _ title: String, _ action: Selector) {
+    @discardableResult
+    private func add(_ menu: NSMenu, _ title: String, _ action: Selector) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
         menu.addItem(item)
+        return item
     }
 
     private func submenu(title: String, action: Selector, includeUser: Bool, includeSystem: Bool) -> NSMenuItem {
@@ -105,7 +150,9 @@ final class SessionMenu: NSObject {
             let reply = try? Client.object(operation, request)
             let ok = (reply?["ok"] as? Bool) ?? (reply != nil)
             DispatchQueue.main.async {
-                guard let self, !ok else { return }
+                guard let self else { return }
+                DeviceStateStore.shared.refresh(self.session.id)
+                guard !ok else { return }
                 let alert = NSAlert()
                 alert.messageText = failure
                 alert.informativeText = (reply?["error"] as? String) ?? ""
@@ -127,8 +174,18 @@ final class SessionMenu: NSObject {
         run("home", [:], failure: "The home button could not be pressed.")
     }
 
-    @objc private func lock(_ sender: Any?) {
-        run("lock", [:], failure: "The session could not be locked.")
+    @objc private func toggleLock(_ sender: Any?) {
+        let state = DeviceStateStore.shared.state(session.id)
+        if state?.supported == true && state?.locked == true {
+            run("unlock", [:], failure: "The session could not be unlocked.")
+        } else {
+            run("lock", [:], failure: "The session could not be locked.")
+        }
+    }
+
+    @objc private func quitFront(_ sender: NSMenuItem) {
+        guard let identifier = sender.representedObject as? String else { return }
+        run("quit-app", ["identifier": identifier], failure: "The application could not be quit.")
     }
 
     @objc private func screenshot(_ sender: Any?) {

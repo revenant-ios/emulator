@@ -333,9 +333,11 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
 
     private func run(_ operation: String) {
         execute(operation) { [weak self] result in
+            guard let self else { return }
             if case .failure(let error) = result {
-                Problem.present(error, in: self?.window)
+                Problem.present(error, in: self.window)
             }
+            DeviceStateStore.shared.refresh(self.session.id)
         }
     }
 
@@ -344,8 +346,25 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
     }
 
     @objc func home(_ sender: Any?) { run("home") }
-    @objc func lock(_ sender: Any?) { run("lock") }
-    @objc func unlock(_ sender: Any?) { run("unlock") }
+    @objc func toggleLock(_ sender: Any?) {
+        run(isLocked ? "unlock" : "lock")
+    }
+
+    @objc func quitFrontApplication(_ sender: Any?) {
+        guard let front = DeviceStateStore.shared.state(session.id)?.frontApplication else { return }
+        execute("quit-app", ["identifier": front]) { [weak self] result in
+            guard let self else { return }
+            if case .failure(let error) = result {
+                Problem.present(error, in: self.window)
+            }
+            DeviceStateStore.shared.refresh(self.session.id)
+        }
+    }
+
+    private var isLocked: Bool {
+        let state = DeviceStateStore.shared.state(session.id)
+        return state?.supported == true && state?.locked == true
+    }
     @objc func volumeUp(_ sender: Any?) { run("volume-up") }
     @objc func volumeDown(_ sender: Any?) { run("volume-down") }
 
@@ -427,7 +446,20 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        connection != nil
+        let state = DeviceStateStore.shared.state(session.id)
+        if menuItem.action == #selector(toggleLock(_:)) {
+            menuItem.title = isLocked ? "Unlock" : "Lock"
+        } else if menuItem.action == #selector(quitFrontApplication(_:)) {
+            let front = state?.supported == true ? state?.frontApplication : nil
+            menuItem.title = "Quit \(front.map { quitName($0) } ?? "Application")"
+            menuItem.isHidden = front == nil
+            return front != nil && connection != nil
+        }
+        return connection != nil
+    }
+
+    private func quitName(_ identifier: String) -> String {
+        menuHandler?.applications.first(where: { ($0["identifier"] as? String) == identifier })?["name"] as? String ?? identifier
     }
 
     func windowWillClose(_ notification: Notification) {
