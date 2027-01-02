@@ -345,6 +345,15 @@ target("emulator_setup_version_test")
     add_files("tests/unit/setup_version_test.cpp")
     add_deps("emulator_session_client")
     add_tests("setup_version")
+    on_test(function (target, opt)
+        local packages = path.join(os.getenv("XMAKE_GLOBALDIR") or path.join(os.getenv("HOME"), ".xmake"), "packages", "i", "iphoneos-firmware", "6.1.3+iPhone4.1")
+        local rootfs = os.dirs(path.join(packages, "*", "rootfs"))
+        if #rootfs == 0 then
+            raise("the 6.1.3 iPhone 4 firmware package is needed: no rootfs under " .. packages)
+        end
+        opt.runargs = {rootfs[1]}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
 
 target("emulator_screenshot_test")
     set_kind("binary")

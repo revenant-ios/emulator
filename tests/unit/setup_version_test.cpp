@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,9 +39,15 @@ void put32be(std::vector<std::uint8_t>& bytes, std::size_t offset, std::uint32_t
 
 }
 
-int main()
+int main(int argc, char** argv)
 {
     using emulator::client::setup_version_in;
+    if (argc == 2) {
+        CHECK(emulator::client::setup_version_of(argv[1]) == std::optional<int> { 3 });
+    } else if (argc != 1) {
+        std::fprintf(stderr, "usage: setup_version_test [FIRMWARE_ROOTFS]\n");
+        return 2;
+    }
 
     CHECK(!setup_version_in({}));
     CHECK(!setup_version_in(std::vector<std::uint8_t>(3, 0xff)));
