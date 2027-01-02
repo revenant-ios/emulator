@@ -41,7 +41,12 @@ bool CompatibilityKernel::dispatch_bsd_process_credentials(
         constexpr std::uint32_t listed_group_count = 1;
         const auto capacity = cpu.registers()[0];
         const auto group_address = cpu.registers()[1];
-        if (capacity < listed_group_count) {
+        if (capacity == 0) {
+            bsd_success(cpu, listed_group_count);
+            return true;
+        }
+        if (static_cast<std::int32_t>(capacity) < 0 ||
+            capacity < listed_group_count) {
             bsd_error(cpu, darwin::error::invalid_argument);
             return true;
         }
