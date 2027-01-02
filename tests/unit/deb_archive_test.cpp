@@ -61,6 +61,21 @@ def escaping_link(archive):
     link.type = tarfile.SYMTYPE
     link.linkname = "../../../../etc"
     archive.addfile(link)
+def arrow_target(archive):
+    link = tarfile.TarInfo("usr/x")
+    link.type = tarfile.SYMTYPE
+    link.linkname = "../../../../escape -> inside"
+    archive.addfile(link)
+def hard_link(archive):
+    regular(archive, "usr/real")
+    link = tarfile.TarInfo("usr/alias")
+    link.type = tarfile.LNKTYPE
+    link.linkname = "usr/real"
+    archive.addfile(link)
+def fifo(archive):
+    special = tarfile.TarInfo("usr/pipe")
+    special.type = tarfile.FIFOTYPE
+    archive.addfile(special)
 def chained_link(archive):
     regular(archive, "usr/c")
     for name, target in (("usr/a", "b"), ("usr/b", "c")):
@@ -72,6 +87,9 @@ write("safe.tar", safe)
 write("inside-link.tar", inside_link)
 write("escaping-link.tar", escaping_link)
 write("chained-link.tar", chained_link)
+write("arrow-target.tar", arrow_target)
+write("hard-link.tar", hard_link)
+write("fifo.tar", fifo)
 write("dotdot.tar", dotdot)
 write("absolute.tar", absolute)
 write("link.tar", link_then_file)
@@ -86,8 +104,11 @@ open(os.path.join(root, "huge.tar"), "wb").write(raw)
 
 bool refused(const std::filesystem::path& archive)
 {
+    const auto scratch = archive.parent_path() / ("extract-" + archive.filename().string());
+    std::error_code ignored;
+    std::filesystem::remove_all(scratch, ignored);
     try {
-        emulator::client::check_deb_data_archive(archive);
+        emulator::client::check_deb_data_archive(archive, scratch);
     } catch (const emulator::client::ClientError&) {
         return true;
     }
@@ -130,6 +151,9 @@ int main(int argc, char** argv)
     CHECK(refused(root / "absolute.tar"));
     CHECK(refused(root / "link.tar"));
     CHECK(refused(root / "huge.tar"));
+    CHECK(refused(root / "arrow-target.tar"));
+    CHECK(refused(root / "hard-link.tar"));
+    CHECK(refused(root / "fifo.tar"));
     const auto tree = root / "tree";
     std::filesystem::create_directories(tree / "usr");
     std::ofstream { tree / "usr" / "regular" } << "ok";

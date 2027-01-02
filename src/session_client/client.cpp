@@ -1131,74 +1131,74 @@ namespace {
         return "/" + *normalized;
     }
 
-    void refuse_unsafe_deb_data(const std::filesystem::path& archive)
+    void refuse_unsafe_deb_tree(const std::filesystem::path& folder)
     {
         constexpr std::uintmax_t maximum_bytes = 2ULL * 1024 * 1024 * 1024;
-        const auto listing = capture_output("/usr/bin/tar", { "-tvf", archive.string() });
-        if (!listing)
-            throw RefusedError { archive.filename().string() + " cannot be listed, so it is refused" };
-        std::vector<std::string> lines;
-        for (const auto& line : split_on(*listing, "\n")) {
-            if (!line.empty())
-                lines.push_back(line);
-        }
-        auto names = archive_entries(archive);
-        for (auto& name : names) {
-            while (name.size() > 1 && name.back() == '/')
-                name.pop_back();
-        }
-        if (lines.size() != names.size())
-            throw RefusedError { "the package data listing does not match its names, so it is refused" };
-        std::set<std::string> links;
-        for (std::size_t index = 0; index < lines.size(); ++index) {
-            if (lines[index][0] == 'l')
-                links.insert(names[index]);
-        }
         std::uintmax_t total = 0;
-        for (std::size_t index = 0; index < lines.size(); ++index) {
-            const auto& line = lines[index];
-            const auto& name = names[index];
+        std::vector<std::filesystem::path> folders { folder };
+        while (!folders.empty()) {
+            const auto current = folders.back();
+            folders.pop_back();
+            std::error_code error;
+            std::filesystem::permissions(current, std::filesystem::perms::owner_all, std::filesystem::perm_options::add, error);
+            for (const auto& entry : std::filesystem::directory_iterator { current, error }) {
+                const auto relative = std::filesystem::relative(entry.path(), folder, error).generic_string();
+                const auto status = entry.symlink_status(error);
+                if (error)
+                    throw RefusedError { "cannot read " + relative + " in the package data, so the package is refused" };
+                if (std::filesystem::is_symlink(status)) {
+                    const auto target = std::filesystem::read_symlink(entry.path(), error).string();
+                    if (error || target.empty() || target.starts_with("/"))
+                        throw RefusedError { "the link " + relative + " points outside the package, so it is refused" };
+                    const auto parent = std::filesystem::path { relative }.parent_path().generic_string();
+                    const auto resolved = normalized_inside(parent, target);
+                    if (!resolved || resolved->empty())
+                        throw RefusedError { "the link " + relative + " points outside the package, so it is refused" };
+                    std::filesystem::path walk = folder;
+                    for (const auto& part : std::filesystem::path { *resolved }) {
+                        walk /= part;
+                        if (std::filesystem::is_symlink(walk, error))
+                            throw RefusedError { "the link " + relative + " points at another link, so it is refused" };
+                    }
+                } else if (std::filesystem::is_directory(status)) {
+                    folders.push_back(entry.path());
+                } else if (std::filesystem::is_regular_file(status)) {
+                    struct stat information { };
+                    if (::stat(entry.path().c_str(), &information) != 0)
+                        throw RefusedError { "cannot read " + relative + ", so the package is refused" };
+                    if (information.st_nlink > 1)
+                        throw RefusedError { "the package data holds a hard link at " + relative + ", so it is refused" };
+                    total += std::filesystem::file_size(entry.path(), error);
+                    if (total > maximum_bytes)
+                        throw RefusedError { "the package data declares more than 2 GiB, so it is refused" };
+                } else {
+                    throw RefusedError { "the package data holds " + relative + ", which is not a file, folder or link, so it is refused" };
+                }
+            }
+        }
+    }
+
+    void refuse_escaping_names(const std::vector<std::string>& names)
+    {
+        for (const auto& name : names) {
+            check_control_text("package path", name);
             bool escapes = name.starts_with("/");
             for (const auto& part : std::filesystem::path { name })
                 escapes = escapes || part == "..";
             if (escapes)
-                throw RefusedError { "the package data holds the path " + name + ", which leaves the root, so it is refused" };
-            const auto type = line[0];
-            if (type == 'd')
-                continue;
-            if (type == '-') {
-                std::istringstream fields { line };
-                std::string permissions;
-                std::string owner;
-                std::string size_text;
-                fields >> permissions >> owner >> size_text;
-                if (size_text.empty() || size_text.find_first_not_of("0123456789") != std::string::npos)
-                    throw RefusedError { "the package data has a malformed size, so it is refused" };
-                if (size_text.size() > 18)
-                    throw RefusedError { "the package data has a malformed size, so it is refused" };
-                total += std::stoull(size_text);
-                if (total > maximum_bytes)
-                    throw RefusedError { "the package data declares more than 2 GiB, so it is refused" };
-                continue;
-            }
-            if (type != 'l')
-                throw RefusedError { "the package data holds a hard link or a special file, so it is refused" };
-            const auto arrow = line.rfind(" -> ");
-            if (arrow == std::string::npos)
-                throw RefusedError { "the link " + name + " has no target, so it is refused" };
-            const auto target = line.substr(arrow + 4);
-            if (target.empty() || target.starts_with("/"))
-                throw RefusedError { "the link " + name + " points outside the package, so it is refused" };
-            const auto parent = std::filesystem::path { name }.parent_path().string();
-            const auto resolved = normalized_inside(parent, target);
-            if (!resolved || resolved->empty())
-                throw RefusedError { "the link " + name + " points outside the package, so it is refused" };
-            if (links.contains(*resolved))
-                throw RefusedError { "the link " + name + " points at another link, so it is refused" };
+                throw RefusedError { "the package holds the path " + name + ", which leaves the root, so it is refused" };
         }
-        for (const auto& name : names) {
-            check_control_text("package path", name);
-        }
+    }
+
+    std::filesystem::path extract_deb_data(const std::filesystem::path& archive, const std::filesystem::path& scratch)
+    {
+        refuse_escaping_names(archive_entries(archive));
+        const auto data = scratch / "data";
+        std::filesystem::create_directories(data);
+        if (!capture_output("/usr/bin/tar", { "-xpf", archive.string(), "-C", data.string() }))
+            throw RefusedError { "the data of " + archive.filename().string() + " cannot be unpacked, so it is refused" };
+        refuse_unsafe_deb_tree(data);
+        return data;
     }
 
     std::vector<std::string> archive_entries(const std::filesystem::path& archive)
@@ -1335,11 +1335,7 @@ namespace {
                 }
             }
         }
-        refuse_unsafe_deb_data(data_archive);
-        const auto staging_data = scratch / "data";
-        std::filesystem::create_directories(staging_data);
-        if (!capture_output("/usr/bin/tar", { "-xpf", data_archive.string(), "-C", staging_data.string() }))
-            throw RefusedError { "cannot unpack the data of " + package.filename().string() + " into the staging folder" };
+        const auto staging_data = extract_deb_data(data_archive, scratch);
         std::vector<std::string> created;
         for (auto entry : archive_entries(data_archive)) {
             while (entry.size() > 1 && entry.back() == '/')
@@ -1730,9 +1726,9 @@ std::filesystem::path bundled_installer_program()
     return bundled_helper_folder() / "revenant-installer";
 }
 
-void check_deb_data_archive(const std::filesystem::path& archive)
+void check_deb_data_archive(const std::filesystem::path& archive, const std::filesystem::path& scratch)
 {
-    refuse_unsafe_deb_data(archive);
+    static_cast<void>(extract_deb_data(archive, scratch));
 }
 
 std::optional<std::filesystem::path> resolve_guest_path(const std::filesystem::path& root, const std::string& folder,
