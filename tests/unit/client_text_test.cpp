@@ -58,6 +58,15 @@ int main()
         install_refused = true;
     }
     CHECK(install_refused);
+    emulator::client::LaunchOptions long_folder;
+    long_folder.sessions_folder = std::string(120, 'f');
+    std::string socket_message;
+    try {
+        static_cast<void>(emulator::client::launch_session(long_folder));
+    } catch (const emulator::client::ClientError& error) {
+        socket_message = error.what();
+    }
+    CHECK(socket_message.find("limit is 103 bytes") != std::string::npos);
     if (failures == 0)
         std::printf("CLIENT_TEXT_TEST passed\n");
     return failures == 0 ? 0 : 1;

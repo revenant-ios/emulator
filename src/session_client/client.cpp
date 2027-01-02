@@ -685,8 +685,21 @@ std::size_t reap_spawned_supervisors()
     return reaped_count;
 }
 
+void check_socket_folder(const std::filesystem::path& sessions_folder)
+{
+    sockaddr_un address { };
+    const auto limit = sizeof(address.sun_path) - 1U;
+    const auto longest = protocol::session_socket_path(sessions_folder, "2147483647-ffffffff").string();
+    if (longest.size() > limit) {
+        throw ClientError { "the sessions folder " + sessions_folder.string() + " is too long: a session socket in it would be " +
+            std::to_string(longest.size()) + " bytes and the limit is " + std::to_string(limit) +
+            " bytes; choose a shorter --sessions-folder" };
+    }
+}
+
 LaunchResult launch_session(const LaunchOptions& options)
 {
+    check_socket_folder(options.sessions_folder);
     reap_spawned_supervisors();
     if (options.time_dilation < 1 || options.time_dilation > 16)
         throw ClientError { "the time dilation must be from 1 to 16, not " + std::to_string(options.time_dilation) };
