@@ -72,7 +72,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            sessionList?.showWindow(nil)
+        }
+        return true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard FirmwareDownloads.shared.isRunning else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Quit while a firmware download is running?"
+        alert.informativeText = "The download stops."
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        if let window = sessionList?.window {
+            alert.beginSheetModal(for: window) { response in
+                NSApp.reply(toApplicationShouldTerminate: response == .alertFirstButtonReturn)
+            }
+            return .terminateLater
+        }
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
 
     @objc func newSession(_ sender: Any?) {
@@ -112,7 +136,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let menu = NSMenu()
 
         let application = NSMenu()
+        application.addItem(withTitle: "About RevenantEmulator", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        application.addItem(NSMenuItem.separator())
         application.addItem(withTitle: "Settings...", action: #selector(showSettings(_:)), keyEquivalent: ",").target = self
+        application.addItem(NSMenuItem.separator())
+        let services = NSMenu(title: "Services")
+        application.addItem(submenu: services, title: "Services")
+        NSApp.servicesMenu = services
+        application.addItem(NSMenuItem.separator())
+        application.addItem(withTitle: "Hide RevenantEmulator", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = application.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        application.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         application.addItem(NSMenuItem.separator())
         application.addItem(withTitle: "Quit RevenantEmulator", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(submenu: application, title: ProcessInfo.processInfo.processName)
@@ -134,7 +169,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu.addItem(submenu: edit, title: "Edit")
 
         let device = NSMenu(title: "Device")
-        device.addItem(withTitle: "Home", action: #selector(LiveSessionController.home(_:)), keyEquivalent: "h")
+        let home = device.addItem(withTitle: "Home", action: #selector(LiveSessionController.home(_:)), keyEquivalent: "h")
+        home.keyEquivalentModifierMask = [.command, .shift]
         device.addItem(withTitle: "Lock", action: #selector(LiveSessionController.toggleLock(_:)), keyEquivalent: "l")
         device.addItem(withTitle: "Quit Application", action: #selector(LiveSessionController.quitFrontApplication(_:)), keyEquivalent: "")
         device.addItem(NSMenuItem.separator())
