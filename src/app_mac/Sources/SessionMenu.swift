@@ -23,15 +23,18 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     private weak var openItem: NSMenuItem?
     private weak var deleteItem: NSMenuItem?
     private let calls: EmulatorCalls
+    private let states: DeviceStateStore
     private let injectedReport: ((String, String) -> Void)?
 
     init(session: SessionInfo, window: NSWindow?, onOpen: (() -> Void)?, onDetails: (() -> Void)?,
-         calls: EmulatorCalls = ClientCalls(), report: ((String, String) -> Void)? = nil) {
+         calls: EmulatorCalls = ClientCalls(), states: DeviceStateStore = .shared,
+         report: ((String, String) -> Void)? = nil) {
         self.session = session
         self.window = window
         self.onOpen = onOpen
         self.onDetails = onDetails
         self.calls = calls
+        self.states = states
         injectedReport = report
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(stateChanged(_:)),
@@ -72,7 +75,7 @@ final class SessionMenu: NSObject, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         applyState()
-        DeviceStateStore.shared.refresh(session.id)
+        states.refresh(session.id)
         refreshApplications()
     }
 
@@ -87,7 +90,7 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     }
 
     private func applyState() {
-        let state = DeviceStateStore.shared.state(session.id)
+        let state = states.state(session.id)
         let locked = state?.supported == true && state?.locked == true
         lockItem?.title = locked ? "Unlock" : "Lock"
         let front = state?.supported == true ? state?.frontApplication : nil
@@ -212,10 +215,11 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         request["session"] = session.id
         let id = session.id
         let calls = self.calls
+        let states = self.states
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result { try calls.object(operation, request) }
             DispatchQueue.main.async {
-                DeviceStateStore.shared.refresh(id)
+                states.refresh(id)
                 if changesApplications {
                     SessionActivity.applicationsChanged(id)
                 }
@@ -261,7 +265,7 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggleLock(_ sender: Any?) {
-        let state = DeviceStateStore.shared.state(session.id)
+        let state = states.state(session.id)
         if state?.supported == true && state?.locked == true {
             run("unlock", [:], failure: "The session could not be unlocked.")
         } else {

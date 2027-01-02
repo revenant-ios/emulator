@@ -23,11 +23,13 @@ private func confirmedDeleteCallsOnceAndRefreshes() {
         switch function {
         case "apps": return listing(emulator)
         case "delete-app": return ["ok": true, "error": ""]
+        case "device_state": return ["supported": false]
         default: throw ClientError(message: "unexpected \(function)")
         }
     }
     var reports: [(String, String)] = []
-    let menu = SessionMenu(session: session(), window: nil, onOpen: nil, onDetails: nil, calls: emulator) { title, reason in
+    let menu = SessionMenu(session: session(), window: nil, onOpen: nil, onDetails: nil, calls: emulator,
+                           states: DeviceStateStore(calls: emulator)) { title, reason in
         reports.append((title, reason))
     }
     menu.refreshApplications()
@@ -38,6 +40,8 @@ private func confirmedDeleteCallsOnceAndRefreshes() {
     expect(emulator.count("delete-app") == 1, "a confirmed delete calls the client once: \(emulator.count("delete-app"))")
     expect(menu.applications.compactMap { $0["identifier"] as? String } == ["com.apple.Maps"], "the list is read again after the delete")
     expect(reports.isEmpty, "a delete that worked reports nothing")
+    pump(until: { emulator.count("device_state") >= 1 }, seconds: 10)
+    expect(emulator.count("device_state") >= 1, "the state is read through the menu's store after a delete")
 }
 
 private func cancelCallsNothing() {
@@ -55,11 +59,13 @@ private func refusalShowsItsReason() {
         switch function {
         case "delete-app": return ["ok": false, "error": "installd refused the request"]
         case "apps": return ["applications": []]
+        case "device_state": return ["supported": false]
         default: throw ClientError(message: "unexpected \(function)")
         }
     }
     var reports: [(String, String)] = []
-    let menu = SessionMenu(session: session(), window: nil, onOpen: nil, onDetails: nil, calls: emulator) { title, reason in
+    let menu = SessionMenu(session: session(), window: nil, onOpen: nil, onDetails: nil, calls: emulator,
+                           states: DeviceStateStore(calls: emulator)) { title, reason in
         reports.append((title, reason))
     }
     menu.deleteAnswered(.alertFirstButtonReturn, identifier: installed)

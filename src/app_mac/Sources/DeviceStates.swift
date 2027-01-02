@@ -65,14 +65,18 @@ enum SessionActivity {
 }
 
 final class DeviceStateStore {
-    static let shared = DeviceStateStore()
+    static let shared = DeviceStateStore(calls: ClientCalls())
     static let didChange = Notification.Name("revenant.device-state.changed")
     static let springBoard = "com.apple.springboard"
 
     private var states: [String: DeviceState] = [:]
     private var pending: Set<String> = []
 
-    private init() { }
+    private let calls: EmulatorCalls
+
+    init(calls: EmulatorCalls) {
+        self.calls = calls
+    }
 
     func state(_ session: String) -> DeviceState? {
         states[session]
@@ -81,7 +85,7 @@ final class DeviceStateStore {
     func refresh(_ session: String) {
         guard pending.insert(session).inserted else { return }
         DispatchQueue.global(qos: .utility).async {
-            let result = Result { try Client.object("device_state", ["session": session]) }
+            let result = Result { try self.calls.object("device_state", ["session": session]) }
             DispatchQueue.main.async {
                 self.pending.remove(session)
                 self.states[session] = (try? result.get()).flatMap { DeviceState($0) }
