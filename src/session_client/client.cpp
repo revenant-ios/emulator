@@ -1392,10 +1392,32 @@ GuestAnswer launch_application(const SessionRecord& session, std::string_view bu
     return ask_guest(session, "kind=launch\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
 }
 
+namespace {
+
+    void leave_front(const SessionRecord& session, std::string_view bundle_identifier, std::chrono::milliseconds timeout)
+    {
+        const auto state = device_state(session, timeout);
+        if (!state || state->front != bundle_identifier)
+            return;
+        auto connection = Connection::open(std::filesystem::path { session.socket }, timeout);
+        execute(*connection, "home", JsonValue::object(), timeout);
+        const auto deadline = Clock::now() + std::chrono::seconds { 10 };
+        while (Clock::now() < deadline) {
+            const auto after = device_state(session, timeout);
+            if (after && after->front != bundle_identifier)
+                return;
+            std::this_thread::sleep_for(std::chrono::milliseconds { 200 });
+        }
+        throw ClientError { std::string { bundle_identifier } + " stayed in front after the home button" };
+    }
+
+}
+
 GuestAnswer quit_application(const SessionRecord& session, std::string_view bundle_identifier,
     std::chrono::milliseconds timeout)
 {
     check_control_text("bundle identifier", bundle_identifier);
+    leave_front(session, bundle_identifier, timeout);
     return ask_guest(session, "kind=quit\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
 }
 
@@ -1403,6 +1425,23 @@ GuestAnswer delete_application(const SessionRecord& session, std::string_view bu
     std::chrono::milliseconds timeout)
 {
     check_control_text("bundle identifier", bundle_identifier);
+    leave_front(session, bundle_identifier, timeout);
+    return ask_guest(session, "kind=delete\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
+}
+
+GuestAnswer quit_application(const SessionRecord& session, std::string_view bundle_identifier,
+    std::chrono::milliseconds timeout)
+{
+    check_control_text("bundle identifier", bundle_identifier);
+    leave_front(session, bundle_identifier, timeout);
+    return ask_guest(session, "kind=quit\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
+}
+
+GuestAnswer delete_application(const SessionRecord& session, std::string_view bundle_identifier,
+    std::chrono::milliseconds timeout)
+{
+    check_control_text("bundle identifier", bundle_identifier);
+    leave_front(session, bundle_identifier, timeout);
     return ask_guest(session, "kind=delete\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
 }
 

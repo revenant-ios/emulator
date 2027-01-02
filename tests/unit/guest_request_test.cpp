@@ -90,12 +90,13 @@ int main(int argc, char** argv)
 
     const auto quit = emulator::client::quit_application(session, "org.example.demo", std::chrono::seconds { 10 });
     CHECK(quit.ok);
-    CHECK(read_text(root / "seen-0.txt") == "kind=quit\nidentifier=org.example.demo\n");
+    CHECK(read_text(root / "seen-0.txt") == "kind=state\n");
+    CHECK(read_text(root / "seen-1.txt") == "kind=quit\nidentifier=org.example.demo\n");
 
     const auto deleted = emulator::client::delete_application(session, "org.example.demo", std::chrono::seconds { 10 });
     CHECK(!deleted.ok);
     CHECK(deleted.error == "SpringBoard refused the deletion");
-    CHECK(read_text(root / "seen-1.txt") == "kind=delete\nidentifier=org.example.demo\n");
+    CHECK(read_text(root / "seen-3.txt") == "kind=delete\nidentifier=org.example.demo\n");
 
     bool refused = false;
     try {
@@ -110,7 +111,7 @@ int main(int argc, char** argv)
     CHECK(state && state->front == "com.apple.mobilesafari");
     CHECK(state && state->locked);
     CHECK(state && !state->passcode);
-    CHECK(read_text(root / "seen-2.txt") == "kind=state\n");
+    CHECK(read_text(root / "seen-4.txt") == "kind=state\n");
     CHECK(std::distance(std::filesystem::directory_iterator { requests }, std::filesystem::directory_iterator { }) == 0);
 
     older_guest = true;
