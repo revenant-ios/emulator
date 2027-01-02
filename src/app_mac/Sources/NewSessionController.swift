@@ -240,6 +240,7 @@ final class NewSessionController: NSWindowController {
             sections.append((DeviceNames.name(for: device), views))
         }
         list.setSections(sections)
+        window?.recalculateKeyViewLoop()
         if rows.isEmpty {
             statusLabel.stringValue = "No firmware is added yet."
         }
