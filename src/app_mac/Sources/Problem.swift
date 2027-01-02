@@ -15,7 +15,9 @@ struct Problem {
         let rules: [(needles: [String], title: String, advice: String)] = [
             (["no session supervisor", "no emulator program", "cannot start "],
              "The emulator is not installed.", "Reinstall RevenantEmulator, then try again."),
-            (["session has closed", "cannot send to the session"],
+            (["connection to the session was lost"],
+             "The connection to the session was lost.", "The session may still be running. Try again."),
+            (["cannot send to the session"],
              "The session has ended.", "Start a new session from the New Session button."),
             (["cannot connect to", "no hello from"],
              "The session is not responding.", "Stop the session and start it again."),
