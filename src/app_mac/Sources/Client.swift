@@ -9,6 +9,32 @@ struct ClientError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+protocol EmulatorCalls {
+    func call(_ function: String, _ arguments: [String: Any]) throws -> Any
+}
+
+extension EmulatorCalls {
+    func object(_ function: String, _ arguments: [String: Any] = [:]) throws -> [String: Any] {
+        guard let object = try call(function, arguments) as? [String: Any] else {
+            throw ClientError(message: "\(function) returned an unexpected reply.")
+        }
+        return object
+    }
+
+    func records(_ function: String, _ arguments: [String: Any] = [:]) throws -> [[String: Any]] {
+        guard let records = try call(function, arguments) as? [[String: Any]] else {
+            throw ClientError(message: "\(function) returned an unexpected reply.")
+        }
+        return records
+    }
+}
+
+struct ClientCalls: EmulatorCalls {
+    func call(_ function: String, _ arguments: [String: Any]) throws -> Any {
+        try Client.call(function, arguments)
+    }
+}
+
 enum Client {
     static func call(_ function: String, _ arguments: [String: Any] = [:]) throws -> Any {
         let input = try JSONSerialization.data(withJSONObject: arguments)
@@ -25,17 +51,11 @@ enum Client {
     }
 
     static func object(_ function: String, _ arguments: [String: Any] = [:]) throws -> [String: Any] {
-        guard let object = try call(function, arguments) as? [String: Any] else {
-            throw ClientError(message: "\(function) returned an unexpected reply.")
-        }
-        return object
+        try ClientCalls().object(function, arguments)
     }
 
     static func records(_ function: String, _ arguments: [String: Any] = [:]) throws -> [[String: Any]] {
-        guard let records = try call(function, arguments) as? [[String: Any]] else {
-            throw ClientError(message: "\(function) returned an unexpected reply.")
-        }
-        return records
+        try ClientCalls().records(function, arguments)
     }
 
     static func strings(_ function: String, _ arguments: [String: Any] = [:]) throws -> [String] {

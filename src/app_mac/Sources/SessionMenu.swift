@@ -22,12 +22,17 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     private weak var quitItem: NSMenuItem?
     private weak var openItem: NSMenuItem?
     private weak var deleteItem: NSMenuItem?
+    private let calls: EmulatorCalls
+    private let injectedReport: ((String, String) -> Void)?
 
-    init(session: SessionInfo, window: NSWindow?, onOpen: (() -> Void)?, onDetails: (() -> Void)?) {
+    init(session: SessionInfo, window: NSWindow?, onOpen: (() -> Void)?, onDetails: (() -> Void)?,
+         calls: EmulatorCalls = ClientCalls(), report: ((String, String) -> Void)? = nil) {
         self.session = session
         self.window = window
         self.onOpen = onOpen
         self.onDetails = onDetails
+        self.calls = calls
+        injectedReport = report
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(stateChanged(_:)),
                                                name: DeviceStateStore.didChange, object: nil)
@@ -41,10 +46,11 @@ final class SessionMenu: NSObject, NSMenuDelegate {
 
     func refreshApplications() {
         let id = session.id
+        let calls = self.calls
         applicationsRequest += 1
         let request = applicationsRequest
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let result = Result { try Client.object("apps", ["session": id]) }
+            let result = Result { try calls.object("apps", ["session": id]) }
             DispatchQueue.main.async { [weak self] in
                 guard let self, request == self.applicationsRequest else { return }
                 switch result {
@@ -205,8 +211,9 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         var request = arguments
         request["session"] = session.id
         let id = session.id
+        let calls = self.calls
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result { try Client.object(operation, request) }
+            let result = Result { try calls.object(operation, request) }
             DispatchQueue.main.async {
                 DeviceStateStore.shared.refresh(id)
                 if changesApplications {
@@ -225,9 +232,18 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     }
 
     private func fail(_ title: String, _ reason: String) {
+        let text = reason.isEmpty ? "The emulator gave no reason." : reason
+        if let injectedReport {
+            injectedReport(title, text)
+        } else {
+            showAlert(title, text)
+        }
+    }
+
+    private func showAlert(_ title: String, _ reason: String) {
         let alert = NSAlert()
         alert.messageText = title
-        alert.informativeText = reason.isEmpty ? "The emulator gave no reason." : reason
+        alert.informativeText = reason
         alert.addButton(withTitle: "OK")
         if let window {
             alert.beginSheetModal(for: window) { _ in }
@@ -300,15 +316,23 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
         alert.buttons.first?.hasDestructiveAction = true
-        let proceed = { [weak self] (response: NSApplication.ModalResponse) in
-            guard response == .alertFirstButtonReturn, let self else { return }
-            self.run("delete-app", ["identifier": identifier], failure: "The application could not be deleted.", changesApplications: true)
+        let proceed = { [weak self] (response: NSApplication.ModalResponse) -> Void in
+            self?.deleteAnswered(response, identifier: identifier)
         }
         if let window {
             alert.beginSheetModal(for: window, completionHandler: proceed)
         } else {
             proceed(alert.runModal())
         }
+    }
+
+    func deleteAnswered(_ response: NSApplication.ModalResponse, identifier: String) {
+        guard response == .alertFirstButtonReturn else { return }
+        deleteApplication(identifier)
+    }
+
+    func deleteApplication(_ identifier: String) {
+        run("delete-app", ["identifier": identifier], failure: "The application could not be deleted.", changesApplications: true)
     }
 
     @objc private func showDetails(_ sender: Any?) {
@@ -323,10 +347,11 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         alert.addButton(withTitle: "Cancel")
         alert.buttons.first?.hasDestructiveAction = true
         let id = session.id
+        let calls = self.calls
         let proceed = { [weak self] (response: NSApplication.ModalResponse) in
             guard response == .alertFirstButtonReturn else { return }
             DispatchQueue.global(qos: .userInitiated).async {
-                let result = Result { try Client.object("stop", ["session": id]) }
+                let result = Result { try calls.object("stop", ["session": id]) }
                 DispatchQueue.main.async {
                     guard case .failure(let error) = result else { return }
                     self?.fail("The session could not be stopped.", error.localizedDescription)

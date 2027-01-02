@@ -8,6 +8,13 @@ import ImageIO
 final class ThumbnailFeed {
     var onImage: ((String, NSImage) -> Void)?
     private var feeds: [String: Thumbnailer] = [:]
+    private let calls: EmulatorCalls
+    private let pause: (TimeInterval, Thread) -> Void
+
+    init(calls: EmulatorCalls = ClientCalls(), pause: @escaping (TimeInterval, Thread) -> Void = ThumbnailFeed.wait) {
+        self.calls = calls
+        self.pause = pause
+    }
 
     func update(sessions: [SessionInfo], visible: Bool) {
         let wanted = visible ? Set(sessions.map { $0.id }) : []
@@ -17,7 +24,7 @@ final class ThumbnailFeed {
         }
         guard visible else { return }
         for session in sessions where feeds[session.id] == nil {
-            let feed = Thumbnailer(id: session.id) { [weak self] id, image in
+            let feed = Thumbnailer(id: session.id, calls: calls, pause: pause) { [weak self] id, image in
                 DispatchQueue.main.async {
                     self?.onImage?(id, image)
                 }
@@ -31,23 +38,41 @@ final class ThumbnailFeed {
         feeds.values.forEach { $0.cancel() }
         feeds = [:]
     }
+
+    static func wait(_ seconds: TimeInterval, _ thread: Thread) {
+        var remaining = seconds
+        while remaining > 0 && !thread.isCancelled {
+            let step = min(remaining, 0.25)
+            Thread.sleep(forTimeInterval: step)
+            remaining -= step
+        }
+    }
 }
 
 private final class Thumbnailer {
+    private static let maximumRetryDelay: TimeInterval = 30
+
+    private enum Outcome {
+        case ended
+        case interrupted(delivered: Bool)
+    }
+
     private let id: String
+    private let calls: EmulatorCalls
+    private let pause: (TimeInterval, Thread) -> Void
     private let deliver: (String, NSImage) -> Void
     private var thread: Thread?
 
-    init(id: String, deliver: @escaping (String, NSImage) -> Void) {
+    init(id: String, calls: EmulatorCalls, pause: @escaping (TimeInterval, Thread) -> Void, deliver: @escaping (String, NSImage) -> Void) {
         self.id = id
+        self.calls = calls
+        self.pause = pause
         self.deliver = deliver
     }
 
     func start() {
-        let id = self.id
-        let deliver = self.deliver
-        let thread = Thread {
-            Thumbnailer.run(id: id, deliver: deliver)
+        let thread = Thread { [self] in
+            self.run()
         }
         thread.name = "revenant.thumbnail"
         self.thread = thread
@@ -59,54 +84,53 @@ private final class Thumbnailer {
         thread = nil
     }
 
-    private static let maximumRetryDelay: TimeInterval = 30
-
-    private static func run(id: String, deliver: (String, NSImage) -> Void) {
+    private func run() {
+        let current = Thread.current
         var delay: TimeInterval = 0
-        while !Thread.current.isCancelled {
-            if stream(id: id, deliver: deliver) {
-                delay = 0
-            } else {
-                delay = min(max(delay * 2, 1), maximumRetryDelay)
-                pause(delay)
+        while !current.isCancelled {
+            switch stream(current) {
+            case .ended:
+                return
+            case .interrupted(let delivered):
+                if delivered {
+                    delay = 0
+                } else {
+                    delay = min(max(delay * 2, 1), Self.maximumRetryDelay)
+                    pause(delay, current)
+                }
             }
         }
     }
 
-    private static func pause(_ seconds: TimeInterval) {
-        var remaining = seconds
-        while remaining > 0 && !Thread.current.isCancelled {
-            let step = min(remaining, 0.25)
-            Thread.sleep(forTimeInterval: step)
-            remaining -= step
-        }
-    }
-
-    private static func stream(id: String, deliver: (String, NSImage) -> Void) -> Bool {
-        guard let reply = try? Client.object("connect", ["session": id]),
-              let number = reply.number("connection") else { return false }
+    private func stream(_ current: Thread) -> Outcome {
+        guard let reply = try? calls.object("connect", ["session": id]),
+              let number = reply.number("connection") else { return .interrupted(delivered: false) }
         let connection = Int(number)
         defer {
-            _ = try? Client.call("close", ["connection": connection])
+            _ = try? calls.call("close", ["connection": connection])
         }
-        guard (try? Client.object("request", ["connection": connection, "command": "subscribe frames 1"])) != nil else { return false }
+        guard (try? calls.object("request", ["connection": connection, "command": "subscribe frames 1"])) != nil else {
+            return .interrupted(delivered: false)
+        }
         var delivered = false
-        while !Thread.current.isCancelled {
-            guard let reply = try? Client.call("next_event", ["connection": connection, "timeout_ms": 500]) else { return delivered }
+        while !current.isCancelled {
+            guard let reply = try? calls.call("next_event", ["connection": connection, "timeout_ms": 500]) else {
+                return .interrupted(delivered: delivered)
+            }
             guard let event = reply as? [String: Any] else { continue }
             switch event.text("type") {
             case "frame":
                 guard let encoded = event.text("data"), let data = Data(base64Encoded: encoded),
-                      let image = thumbnail(data) else { continue }
+                      let image = Self.thumbnail(data) else { continue }
                 deliver(id, image)
                 delivered = true
             case "bye", "closed":
-                return delivered
+                return .ended
             default:
                 continue
             }
         }
-        return delivered
+        return .interrupted(delivered: delivered)
     }
 
     private static func thumbnail(_ data: Data) -> NSImage? {

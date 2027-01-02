@@ -13,7 +13,7 @@ final class FirmwareDownloads {
         var cancelling: Bool
     }
 
-    static let shared = FirmwareDownloads()
+    static let shared = FirmwareDownloads(calls: ClientCalls())
     static let didChange = Notification.Name("revenant.firmware-downloads.changed")
     static let didFinish = Notification.Name("revenant.firmware-downloads.finished")
     static let didFail = Notification.Name("revenant.firmware-downloads.failed")
@@ -21,8 +21,11 @@ final class FirmwareDownloads {
     private(set) var transfers: [String: Transfer] = [:]
     private var timer: Timer?
     private var polling = false
+    private let calls: EmulatorCalls
 
-    private init() { }
+    init(calls: EmulatorCalls) {
+        self.calls = calls
+    }
 
     static func key(device: String, release: String) -> String {
         "\(device)/\(release)"
@@ -42,7 +45,7 @@ final class FirmwareDownloads {
         transfers[key] = Transfer(device: device, release: release, done: 0, total: total, cancelling: false)
         changed()
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try Client.object("firmware_download", ["device": device, "release": release, "application_folder": folder]) }
+            let result = Result { try self.calls.object("firmware_download", ["device": device, "release": release, "application_folder": folder]) }
             DispatchQueue.main.async {
                 switch result {
                 case .success:
@@ -64,7 +67,7 @@ final class FirmwareDownloads {
         let device = transfer.device
         let release = transfer.release
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try Client.object("firmware_download_cancel", ["device": device, "release": release]) }
+            let result = Result { try self.calls.object("firmware_download_cancel", ["device": device, "release": release]) }
             DispatchQueue.main.async {
                 guard case .failure(let error) = result else { return }
                 self.transfers[key]?.cancelling = false
@@ -102,7 +105,7 @@ final class FirmwareDownloads {
         guard !polling else { return }
         polling = true
         DispatchQueue.global(qos: .utility).async {
-            let result = Result { try Client.records("firmware_download_status") }
+            let result = Result { try self.calls.records("firmware_download_status") }
             DispatchQueue.main.async {
                 self.apply(result)
             }

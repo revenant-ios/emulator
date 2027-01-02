@@ -21,11 +21,11 @@ enum FirmwareSizes {
         return known[path]
     }
 
-    static func measure(_ path: String) throws -> UInt64 {
+    static func measure(_ path: String, calls: EmulatorCalls) throws -> UInt64 {
         if let bytes = cached(path) {
             return bytes
         }
-        let bytes = UInt64(try Client.object("folder_bytes", ["path": path]).number("bytes") ?? 0)
+        let bytes = UInt64(try calls.object("folder_bytes", ["path": path]).number("bytes") ?? 0)
         lock.lock()
         known[path] = bytes
         lock.unlock()
@@ -109,6 +109,8 @@ final class NewSessionController: NSWindowController {
     private static let maximumHeight: CGFloat = 560
 
     private let defaults: Defaults
+    private let calls: EmulatorCalls
+    private let downloads: FirmwareDownloads
     private let onStarted: (SessionInfo) -> Void
     private let scroll = NSScrollView()
     private let list = ReleaseList()
@@ -123,8 +125,11 @@ final class NewSessionController: NSWindowController {
     private var overlaid: Set<String> = []
     private var busy = false
 
-    init(defaults: Defaults, onStarted: @escaping (SessionInfo) -> Void) {
+    init(defaults: Defaults, calls: EmulatorCalls = ClientCalls(), downloads: FirmwareDownloads = .shared,
+         onStarted: @escaping (SessionInfo) -> Void) {
         self.defaults = defaults
+        self.calls = calls
+        self.downloads = downloads
         self.onStarted = onStarted
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 300),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -199,9 +204,10 @@ final class NewSessionController: NSWindowController {
     }
 
     private func load() {
+        let calls = self.calls
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let folder = self?.defaults.applicationFirmwareFolder ?? ""
-            let result = Result { try Client.records("firmware", ["application_folder": folder]).map { record -> FirmwareItem in
+            let result = Result { try calls.records("firmware", ["application_folder": folder]).map { record -> FirmwareItem in
                 guard let item = FirmwareItem(record) else {
                     throw ClientError(message: "The client library reported a firmware record that cannot be read.")
                 }
@@ -307,8 +313,9 @@ final class NewSessionController: NSWindowController {
         }
         row.size = .calculating
         let path = row.item.rootfs
+        let calls = self.calls
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let result = Result { try FirmwareSizes.measure(path) }
+            let result = Result { try FirmwareSizes.measure(path, calls: calls) }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 switch result {
@@ -330,8 +337,9 @@ final class NewSessionController: NSWindowController {
             "release": row.item.release,
             "rootfs": row.item.rootfs,
         ]
+        let calls = self.calls
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result { try Client.object("launch", arguments) }
+            let result = Result { try calls.object("launch", arguments) }
             DispatchQueue.main.async { [weak self] in
                 self?.finishStart(result)
             }
@@ -358,13 +366,13 @@ final class NewSessionController: NSWindowController {
     private func download(_ row: FirmwareRow) {
         guard !busy, row.item.state == .notDownloaded, row.item.startable else { return }
         showFailure(nil)
-        FirmwareDownloads.shared.start(device: row.item.device, release: row.item.release,
+        downloads.start(device: row.item.device, release: row.item.release,
                                        folder: defaults.applicationFirmwareFolder, total: row.item.downloadBytes ?? 0)
         applyDownloads()
     }
 
     private func cancelDownload(_ row: FirmwareRow) {
-        FirmwareDownloads.shared.cancel(row.key)
+        downloads.cancel(row.key)
         statusLabel.stringValue = "Stopping the download of iOS \(row.item.release)…"
         applyDownloads()
     }
@@ -372,7 +380,7 @@ final class NewSessionController: NSWindowController {
     private func applyDownloads() {
         var ended = false
         for row in rows {
-            let transfer = FirmwareDownloads.shared.transfer(row.key)
+            let transfer = downloads.transfer(row.key)
             if transfer != nil {
                 overlaid.insert(row.key)
             } else if overlaid.remove(row.key) != nil {
