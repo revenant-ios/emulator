@@ -495,6 +495,7 @@ const JsonValue& Connection::hello() const
 
 JsonValue Connection::request(std::string_view command, std::chrono::milliseconds timeout)
 {
+    check_control_text("command", command);
     std::uint64_t id = 0;
     {
         std::lock_guard lock { impl_->mutex };

@@ -313,6 +313,19 @@ target("emulator_settle_test")
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
 
+target("emulator_supervisor_requests_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/supervisor_requests_test.cpp")
+    add_deps("emulator_session_client", "revenant-session")
+    add_tests("supervisor_requests")
+    on_test(function (target, opt)
+        local project = import("core.project.project")
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("supervisor-requests"),
+                       path.absolute(project.target("revenant-session"):targetfile())}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
+
 target("emulator_guest_request_test")
     set_kind("binary")
     set_default(false)

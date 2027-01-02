@@ -118,6 +118,16 @@ int listen_on(const std::filesystem::path& path)
     return descriptor;
 }
 
+bool has_control_character(std::string_view text)
+{
+    for (const auto character : text) {
+        const auto byte = static_cast<unsigned char>(character);
+        if (byte < 0x20U || byte == 0x7fU)
+            return true;
+    }
+    return false;
+}
+
 JsonValue reply_envelope(const std::string& request_id)
 {
     auto envelope = JsonValue::object();
@@ -549,6 +559,10 @@ private:
         const auto request_id = request && request->find("id") ? request->find("id")->dump() : std::string { "null" };
         if (!text) {
             send_reply(id, request_id, false, "request must be a JSON object with a command string", {});
+            return;
+        }
+        if (has_control_character(*text)) {
+            send_reply(id, request_id, false, "the command holds a control character, so it is refused", {});
             return;
         }
         std::istringstream words { *text };
