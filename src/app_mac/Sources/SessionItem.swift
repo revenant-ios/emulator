@@ -126,7 +126,7 @@ final class SessionItem: NSCollectionViewItem {
     }
 
     func configure(session: SessionInfo, image: NSImage?) {
-        aspect = Self.aspect(for: session, image: image)
+        aspect = Self.aspect(for: session)
         screen.image = image
         caption.stringValue = Self.captionText(session)
         view.setAccessibilityLabel(Self.captionText(session))
@@ -135,7 +135,7 @@ final class SessionItem: NSCollectionViewItem {
     }
 
     func setImage(_ image: NSImage?, session: SessionInfo) {
-        aspect = Self.aspect(for: session, image: image)
+        aspect = Self.aspect(for: session)
         screen.image = image
         view.needsLayout = true
     }
@@ -147,11 +147,8 @@ final class SessionItem: NSCollectionViewItem {
         return "\(DeviceNames.name(for: session.device)), iOS \(session.release)"
     }
 
-    static func aspect(for session: SessionInfo, image: NSImage?) -> CGFloat {
-        if let size = image?.size, size.width > 0, size.height > 0 {
-            return size.height / size.width
-        }
-        return DeviceNames.isTablet(session.device) ? 4.0 / 3.0 : 3.0 / 2.0
+    static func aspect(for session: SessionInfo) -> CGFloat {
+        DeviceNames.isTablet(session.device) ? 4.0 / 3.0 : 3.0 / 2.0
     }
 
     override var isSelected: Bool {

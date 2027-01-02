@@ -185,7 +185,7 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         let width = min(floor((usable - CGFloat(columns - 1) * spacing) / CGFloat(columns)), maximumItemWidth)
         let rowStart = (indexPath.item / columns) * columns
         let rowSessions = sessions[rowStart..<min(rowStart + columns, sessions.count)]
-        let tallestScreen = rowSessions.map { (width * SessionItem.aspect(for: $0, image: thumbnails[$0.id])).rounded() }.max() ?? (width * 1.5).rounded()
+        let tallestScreen = rowSessions.map { (width * SessionItem.aspect(for: $0)).rounded() }.max() ?? (width * 1.5).rounded()
         return NSSize(width: width, height: tallestScreen + SessionItem.captionHeight)
     }
 
