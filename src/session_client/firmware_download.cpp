@@ -20,6 +20,7 @@
 #include <cstring>
 #include <exception>
 #include <map>
+#include <chrono>
 #include <mutex>
 #include <tuple>
 #include <utility>
@@ -589,24 +590,45 @@ std::vector<Firmware> firmware_catalog(const std::vector<FirmwareRecipe>& recipe
 
 void learn_download_sizes(std::vector<Firmware>& firmware, const std::vector<FirmwareRecipe>& recipes)
 {
+    constexpr auto failure_retry = std::chrono::seconds { 60 };
+    struct Known {
+        std::uintmax_t bytes { 0 };
+        bool found { false };
+        std::chrono::steady_clock::time_point retry_at { };
+    };
     static std::mutex guard;
-    static std::map<std::string, std::uintmax_t> known;
-    std::lock_guard<std::mutex> lock { guard };
+    static std::map<std::string, Known> known;
     for (auto& item : firmware) {
         const auto recipe = std::find_if(recipes.begin(), recipes.end(), [&](const FirmwareRecipe& candidate) {
             return candidate.device == item.device && candidate.release == item.release;
         });
         if (recipe == recipes.end())
             continue;
-        auto cached = known.find(recipe->url);
-        if (cached == known.end()) {
-            try {
-                cached = known.emplace(recipe->url, remote_size(recipe->url)).first;
-            } catch (const std::exception&) {
-                continue;
+        {
+            std::lock_guard<std::mutex> lock { guard };
+            const auto cached = known.find(recipe->url);
+            if (cached != known.end()) {
+                if (cached->second.found) {
+                    item.download_bytes = cached->second.bytes;
+                    continue;
+                }
+                if (std::chrono::steady_clock::now() < cached->second.retry_at)
+                    continue;
             }
         }
-        item.download_bytes = cached->second;
+        Known learned;
+        try {
+            learned.bytes = remote_size(recipe->url);
+            learned.found = true;
+        } catch (const std::exception&) {
+            learned.retry_at = std::chrono::steady_clock::now() + failure_retry;
+        }
+        {
+            std::lock_guard<std::mutex> lock { guard };
+            known[recipe->url] = learned;
+        }
+        if (learned.found)
+            item.download_bytes = learned.bytes;
     }
 }
 

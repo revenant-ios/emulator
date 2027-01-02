@@ -162,6 +162,11 @@ public:
         return "http://127.0.0.1:" + std::to_string(port_) + "/fake.ipsw";
     }
 
+    [[nodiscard]] int port() const
+    {
+        return port_;
+    }
+
 private:
     void stop()
     {
@@ -265,6 +270,31 @@ void wrong_checksum(const fs::path& script, const fs::path& served, const fs::pa
     CHECK(!fs::exists(staging_of(application)));
     CHECK(release_folders(application / device) == 0);
     CHECK(prepared == 0);
+}
+
+void failed_size_is_remembered(const fs::path& script, const fs::path& served, const fs::path& base)
+{
+    fs::create_directories(served);
+    Server server(script, served, base / "sizes.log", {});
+    FirmwareRecipe recipe;
+    recipe.device = "iPhone9,9";
+    recipe.release = "9.9";
+    recipe.url = "http://127.0.0.1:" + std::to_string(server.port()) + "/missing-size.ipsw";
+    std::vector<emulator::client::Firmware> items(1);
+    items[0].device = recipe.device;
+    items[0].release = recipe.release;
+    const std::vector<FirmwareRecipe> recipes { recipe };
+    emulator::client::learn_download_sizes(items, recipes);
+    emulator::client::learn_download_sizes(items, recipes);
+    CHECK(items[0].download_bytes == 0);
+    std::ifstream log { base / "sizes.log" };
+    std::string line;
+    int requests = 0;
+    while (std::getline(log, line)) {
+        if (line.find("missing-size.ipsw") != std::string::npos)
+            ++requests;
+    }
+    CHECK(requests == 1);
 }
 
 void disk_full(const fs::path& script, const fs::path& served, const fs::path& base)
@@ -398,6 +428,7 @@ int main(int argc, char** argv)
         { "disk-full", [&](const fs::path& base) { disk_full(script, served, base); } },
         { "cancelled", [&](const fs::path& base) { cancelled(script, served, base); } },
         { "states", [&](const fs::path& base) { states(script, served, base); } },
+        { "failed-size-remembered", [&](const fs::path& base) { failed_size_is_remembered(script, served, base); } },
     };
     for (const auto& [name, run] : cases) {
         const auto base = root / name;
