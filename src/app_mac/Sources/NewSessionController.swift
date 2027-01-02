@@ -87,10 +87,10 @@ final class ReleaseList: NSView {
     private func relayout() {
         var y: CGFloat = 12
         for section in sections {
-            section.heading.frame = NSRect(x: 16, y: y, width: bounds.width - 32, height: headingHeight)
+            section.heading.frame = NSRect(x: ReleaseRow.textLeading, y: y, width: bounds.width - 2 * ReleaseRow.textLeading, height: headingHeight)
             y += headingHeight + 2
             for row in section.rows {
-                row.frame = NSRect(x: 8, y: y, width: bounds.width - 16, height: rowHeight)
+                row.frame = NSRect(x: ReleaseRow.rowInset, y: y, width: bounds.width - 2 * ReleaseRow.rowInset, height: rowHeight)
                 y += rowHeight
             }
             y += sectionGap

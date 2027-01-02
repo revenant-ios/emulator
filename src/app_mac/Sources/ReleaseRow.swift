@@ -84,6 +84,19 @@ final class ReleaseAction: NSButton {
 }
 
 final class ReleaseRow: NSView {
+    static let textLeading: CGFloat = 16
+    static let rowInset: CGFloat = 8
+
+    static func capCentreOffset(_ field: NSTextField) -> CGFloat {
+        let font = field.font ?? NSFont.systemFont(ofSize: 13)
+        let lineHeight = font.ascender - font.descender
+        return (field.frame.height - lineHeight) / 2 - font.descender + font.capHeight / 2
+    }
+
+    static func visualCentre(_ field: NSTextField) -> CGFloat {
+        field.frame.minY + capCentreOffset(field)
+    }
+
     private(set) var row: FirmwareRow
     var onStart: ((FirmwareRow) -> Void)?
     var onDownload: ((FirmwareRow) -> Void)?
@@ -231,15 +244,20 @@ final class ReleaseRow: NSView {
     override func layout() {
         super.layout()
         button.frame = bounds
-        title.frame = NSRect(x: 10, y: 6, width: 160, height: 18)
-        let accessory = NSRect(x: bounds.width - 10 - 18, y: 5, width: 18, height: 18)
-        mark.frame = accessory.insetBy(dx: 2, dy: 2)
+        title.sizeToFit()
+        title.frame = NSRect(x: ReleaseRow.textLeading - ReleaseRow.rowInset, y: 6, width: title.frame.width, height: title.frame.height)
+        let centre = ReleaseRow.visualCentre(title)
+        let accessory = NSRect(x: bounds.width - 10 - 18, y: centre - 9, width: 18, height: 18)
+        let glyph = mark.image?.size ?? NSSize(width: 14, height: 14)
+        let alignment = mark.image?.alignmentRect ?? NSRect(origin: .zero, size: glyph)
+        mark.frame = NSRect(x: accessory.midX - glyph.width / 2, y: centre - alignment.midY, width: glyph.width, height: glyph.height)
         ring.frame = accessory
         spinner.frame = accessory
         stopButton.frame = accessory.insetBy(dx: 3, dy: 3)
         size.sizeToFit()
         let width = min(size.frame.width, 220)
-        size.frame = NSRect(x: accessory.minX - 8 - width, y: 6, width: width, height: 18)
+        size.frame = NSRect(x: accessory.minX - 8 - width, y: 0, width: width, height: size.frame.height)
+        size.frame.origin.y = centre - ReleaseRow.capCentreOffset(size)
     }
 
     @objc private func buttonTapped(_ sender: Any?) {
