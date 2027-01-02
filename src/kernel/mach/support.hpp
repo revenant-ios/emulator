@@ -54,6 +54,7 @@ namespace mach_support {
     struct VmAllocationResult {
         std::uint32_t result { };
         std::uint32_t address { };
+        bool executable_replaced { };
     };
 
     [[nodiscard]] VmAllocationResult allocate_guest_vm_region(
