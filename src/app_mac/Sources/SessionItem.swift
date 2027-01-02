@@ -70,7 +70,7 @@ final class SessionCollectionView: NSCollectionView {
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         targetChanged?(nil)
-        let urls = PackageDrop.fileURLs(sender.draggingPasteboard).filter(PackageDrop.fits)
+        let urls = PackageDrop.fileURLs(sender.draggingPasteboard)
         guard !urls.isEmpty else { return false }
         if let index = indexPathForItem(at: convert(sender.draggingLocation, from: nil)) {
             performDrop?(index, urls)
@@ -81,14 +81,14 @@ final class SessionCollectionView: NSCollectionView {
     }
 
     private func update(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let index = target(sender)
-        targetChanged?(index)
-        return index == nil ? [] : .copy
-    }
-
-    private func target(_ sender: NSDraggingInfo) -> IndexPath? {
-        guard PackageDrop.fits(PackageDrop.fileURLs(sender.draggingPasteboard)) else { return nil }
-        return indexPathForItem(at: convert(sender.draggingLocation, from: nil))
+        let urls = PackageDrop.fileURLs(sender.draggingPasteboard)
+        guard !urls.isEmpty else {
+            targetChanged?(nil)
+            return []
+        }
+        let index = indexPathForItem(at: convert(sender.draggingLocation, from: nil))
+        targetChanged?(PackageDrop.fits(urls) ? index : nil)
+        return .copy
     }
 }
 
@@ -101,8 +101,8 @@ final class SessionItem: NSCollectionViewItem {
     private let installing = InstallProgressView()
     var onOpen: (() -> Void)?
 
-    func setInstalling(_ name: String?) {
-        installing.show(name)
+    func setInstalling(_ text: String?) {
+        installing.show(text)
     }
 
     override func loadView() {
@@ -194,13 +194,13 @@ final class InstallProgressView: NSView {
         fatalError("InstallProgressView is created in code only")
     }
 
-    func show(_ name: String?) {
-        guard let name else {
+    func show(_ text: String?) {
+        guard let text else {
             isHidden = true
             spinner.stopAnimation(nil)
             return
         }
-        label.stringValue = "Installing \(name)"
+        label.stringValue = text
         isHidden = false
         spinner.startAnimation(nil)
         needsLayout = true

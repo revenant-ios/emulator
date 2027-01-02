@@ -58,8 +58,8 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         frameView.registerForDraggedTypes(PackageDrop.pasteboardTypes)
         frameView.onDrop = { [weak self] urls in
             guard let self else { return }
-            PackageDrop.handle(urls, into: self.session, in: self.window) { [weak self] name in
-                self?.installing.show(name)
+            PackageDrop.handle(urls, into: self.session, in: self.window) { [weak self] text in
+                self?.installing.show(text)
             }
         }
         endedOverlay.isHidden = true

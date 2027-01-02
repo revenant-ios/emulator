@@ -6,6 +6,19 @@ import AppKit
 
 enum PackageDrop {
     static let pasteboardTypes: [NSPasteboard.PasteboardType] = [.fileURL]
+    static let accepted = "Only .ipa and .deb files and .app folders can be installed in a session."
+
+    struct Inspection {
+        let kind: String
+        let name: String
+        let refusal: String?
+    }
+
+    struct Installed {
+        let identifier: String
+        let name: String
+        let openable: Bool
+    }
 
     static func fileURLs(_ pasteboard: NSPasteboard) -> [URL] {
         pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
@@ -27,14 +40,20 @@ enum PackageDrop {
     static func handle(_ urls: [URL], into session: SessionInfo, in window: NSWindow?,
                        progress: @escaping (String?) -> Void = { _ in }) {
         let queue = urls.filter(fits)
-        guard !queue.isEmpty else { return }
+        guard !queue.isEmpty else {
+            refuse(urls, in: window)
+            return
+        }
+        let skipped = urls.filter { !fits($0) }
         DispatchQueue.global(qos: .userInitiated).async {
-            var failures: [String] = []
-            var installed: [String] = []
-            for url in queue {
-                DispatchQueue.main.async { progress(url.lastPathComponent) }
-                if let message = refusal(for: url) {
-                    failures.append("\(url.lastPathComponent): \(message)")
+            var failures: [String] = skipped.map { "\($0.lastPathComponent): not an .ipa, .deb or .app folder" }
+            var installed: [Installed] = []
+            for (index, url) in queue.enumerated() {
+                let label = queue.count > 1 ? "Installing \(index + 1) of \(queue.count): \(url.lastPathComponent)" : "Installing \(url.lastPathComponent)"
+                DispatchQueue.main.async { progress(label) }
+                let inspection = inspect(url)
+                if let refusal = inspection.refusal {
+                    failures.append("\(url.lastPathComponent): \(refusal)")
                     continue
                 }
                 let done = DispatchSemaphore(value: 0)
@@ -46,7 +65,7 @@ enum PackageDrop {
                 done.wait()
                 switch outcome {
                 case .success(let identifier):
-                    installed.append(identifier)
+                    installed.append(Installed(identifier: identifier, name: inspection.name, openable: inspection.kind != "deb"))
                 case .failure(let error):
                     failures.append("\(url.lastPathComponent): \(Problem(error).title) \(Problem(error).advice)")
                 case .none:
@@ -55,50 +74,66 @@ enum PackageDrop {
             }
             DispatchQueue.main.async {
                 progress(nil)
-                if failures.isEmpty, queue.count == 1, let identifier = installed.first {
-                    open(identifier, in: session)
-                } else if !failures.isEmpty {
+                if failures.isEmpty, installed.count == 1, let only = installed.first, only.openable {
+                    offerOpen(only, in: session, window: window)
+                } else {
                     report(failures, installed: installed.count, of: queue.count, in: window)
                 }
             }
         }
     }
 
-    private static func open(_ identifier: String, in session: SessionInfo) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            _ = try? Client.object("launch-app", ["session": session.id, "identifier": identifier])
+    private static func offerOpen(_ application: Installed, in session: SessionInfo, window: NSWindow?) {
+        let alert = NSAlert()
+        alert.messageText = "Open \(application.name)?"
+        alert.informativeText = "It is installed in this session."
+        alert.addButton(withTitle: "Open")
+        alert.addButton(withTitle: "Not Now")
+        present(alert, in: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                _ = try? Client.object("launch-app", ["session": session.id, "identifier": application.identifier])
+            }
         }
     }
 
     private static func report(_ failures: [String], installed: Int, of total: Int, in window: NSWindow?) {
         let alert = NSAlert()
-        alert.messageText = "\(total - failures.count) of \(total) installed."
-        alert.informativeText = failures.joined(separator: "\n")
+        alert.messageText = "\(installed) of \(total) installed."
+        alert.informativeText = failures.isEmpty ? "" : failures.joined(separator: "\n")
         alert.addButton(withTitle: "OK")
+        present(alert, in: window)
+    }
+
+    static func refuse(_ urls: [URL], in window: NSWindow?) {
+        let alert = NSAlert()
+        alert.messageText = urls.count == 1 ? "\(urls[0].lastPathComponent) cannot be installed." : "These files cannot be installed."
+        alert.informativeText = accepted
+        alert.addButton(withTitle: "OK")
+        present(alert, in: window)
+    }
+
+    private static func present(_ alert: NSAlert, in window: NSWindow?, completion: @escaping (NSApplication.ModalResponse) -> Void = { _ in }) {
         if let window {
-            alert.beginSheetModal(for: window) { _ in }
+            alert.beginSheetModal(for: window, completionHandler: completion)
         } else {
-            alert.runModal()
+            completion(alert.runModal())
         }
     }
 
-    static func refusal(for url: URL) -> String? {
-        let inspected: [String: Any]
-        do {
-            inspected = try Client.object("inspect_package", ["path": url.path])
-        } catch {
-            return "This file is not an app this session can install."
+    static func inspect(_ url: URL) -> Inspection {
+        let fallback = url.deletingPathExtension().lastPathComponent
+        guard let reply = try? Client.object("inspect_package", ["path": url.path]) else {
+            return Inspection(kind: "", name: fallback, refusal: accepted)
         }
-        switch inspected.text("kind") {
+        let name = reply.text("display_name").flatMap { $0.isEmpty ? nil : $0 } ?? fallback
+        switch reply.text("kind") {
         case "ipa", "app":
-            if let refusal = inspected.text("refusal") {
-                return refusal
-            }
-            return nil
+            return Inspection(kind: reply.text("kind") ?? "", name: name, refusal: reply.text("refusal"))
         case "deb":
-            return nil
+            return Inspection(kind: "deb", name: name, refusal: nil)
         default:
-            return "This file is not an app this session can install."
+            return Inspection(kind: "", name: name, refusal: accepted)
         }
     }
 

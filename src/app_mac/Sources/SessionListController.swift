@@ -216,8 +216,10 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
 
     private func explainSessionNeeded() {
         let alert = NSAlert()
-        alert.messageText = "Start a session first."
-        alert.informativeText = "A package is installed into a running session. Start a session, then drop the package on its cell."
+        alert.messageText = sessions.isEmpty ? "Start a session first." : "Drop the package on a session."
+        alert.informativeText = sessions.isEmpty
+            ? "A package is installed into a running session. Start a session, then drop the package on its screen."
+            : "A package is installed into the session whose screen it is dropped on."
         alert.addButton(withTitle: "OK")
         if let window {
             alert.beginSheetModal(for: window) { _ in }
@@ -229,7 +231,7 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
     private func dropPackages(_ urls: [URL], at index: IndexPath) {
         guard sessions.indices.contains(index.item) else { return }
         let cell = collection.item(at: index) as? SessionItem
-        PackageDrop.handle(urls, into: sessions[index.item], in: window) { name in cell?.setInstalling(name) }
+        PackageDrop.handle(urls, into: sessions[index.item], in: window) { text in cell?.setInstalling(text) }
     }
 
     private func contextMenu(for event: NSEvent) -> NSMenu? {
