@@ -317,6 +317,17 @@ target("emulator_launch_cleanup_test")
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
 
+target("emulator_deb_modes_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/deb_modes_test.cpp")
+    add_deps("emulator_session_client")
+    add_tests("deb_modes")
+    on_test(function (target, opt)
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("deb-modes")}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
+
 target("emulator_file_io_test")
     set_kind("binary")
     set_default(false)

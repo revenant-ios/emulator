@@ -1149,21 +1149,28 @@ namespace {
             magic == 0xcafebabeU || magic == 0xcefaedfeU || magic == 0xcffaedfeU || magic == 0xbebafecaU);
     }
 
-    void place_tree(const RootFolder& root, const std::filesystem::path& source, const std::string& guest)
+    void place_tree(const RootFolder& root, const std::filesystem::path& source, const std::string& guest,
+        const std::map<std::string, mode_t>& directory_modes)
     {
+        std::vector<std::pair<std::string, mode_t>> created;
         for (const auto& entry : std::filesystem::recursive_directory_iterator { source }) {
             const auto relative = std::filesystem::relative(entry.path(), source).generic_string();
             const auto target = "/" + guest + (guest.empty() ? "" : "/") + relative;
             if (entry.is_symlink()) {
                 root.make_symlink(target, std::filesystem::read_symlink(entry.path()).string());
             } else if (entry.is_directory()) {
-                root.make_directories(target);
+                if (root.make_directory(target)) {
+                    const auto found = directory_modes.find(relative);
+                    created.emplace_back(target, found == directory_modes.end() ? mode_t { 0755 } : found->second);
+                }
             } else if (entry.is_regular_file()) {
                 root.copy_file(entry.path(), target, static_cast<mode_t>(entry.status().permissions()) & 07777);
             } else {
                 throw RefusedError { relative + " is neither a folder, a link nor a regular file, so it is refused" };
             }
         }
+        for (auto folder = created.rbegin(); folder != created.rend(); ++folder)
+            root.set_directory_mode(folder->first, folder->second);
     }
 
     void copy_tree(const RootFolder& root, const std::filesystem::path& source, const std::string& guest)
@@ -1225,7 +1232,7 @@ namespace {
         return "/" + *normalized;
     }
 
-    void refuse_unsafe_deb_tree(const std::filesystem::path& folder)
+    void refuse_unsafe_deb_tree(const std::filesystem::path& folder, std::map<std::string, mode_t>& directory_modes)
     {
         constexpr std::uintmax_t maximum_bytes = 2ULL * 1024 * 1024 * 1024;
         std::uintmax_t total = 0;
@@ -1240,6 +1247,8 @@ namespace {
                 const auto status = entry.symlink_status(error);
                 if (error)
                     throw RefusedError { "cannot read " + relative + " in the package data, so the package is refused" };
+                if (std::filesystem::is_directory(status))
+                    directory_modes[relative] = static_cast<mode_t>(status.permissions()) & 07777;
                 if (std::filesystem::is_symlink(status)) {
                     const auto target = std::filesystem::read_symlink(entry.path(), error).string();
                     if (error || target.empty() || target.starts_with("/"))
@@ -1284,14 +1293,15 @@ namespace {
         }
     }
 
-    std::filesystem::path extract_deb_data(const std::filesystem::path& archive, const std::filesystem::path& scratch)
+    std::filesystem::path extract_deb_data(const std::filesystem::path& archive, const std::filesystem::path& scratch,
+        std::map<std::string, mode_t>& directory_modes)
     {
         refuse_escaping_names(archive_entries(archive));
         const auto data = scratch / "data";
         std::filesystem::create_directories(data);
         if (!capture_output("/usr/bin/tar", { "-xpf", archive.string(), "-C", data.string() }))
             throw RefusedError { "the data of " + archive.filename().string() + " cannot be unpacked, so it is refused" };
-        refuse_unsafe_deb_tree(data);
+        refuse_unsafe_deb_tree(data, directory_modes);
         return data;
     }
 
@@ -1429,7 +1439,8 @@ namespace {
                 }
             }
         }
-        const auto staging_data = extract_deb_data(data_archive, scratch);
+        std::map<std::string, mode_t> directory_modes;
+        const auto staging_data = extract_deb_data(data_archive, scratch, directory_modes);
         std::vector<std::string> created;
         for (auto entry : archive_entries(data_archive)) {
             while (entry.size() > 1 && entry.back() == '/')
@@ -1438,7 +1449,7 @@ namespace {
             if (!root.lstat("/" + entry))
                 created.push_back(entry);
         }
-        place_tree(root, staging_data, "");
+        place_tree(root, staging_data, "", directory_modes);
         if (identifier.empty())
             throw RefusedError { package.filename().string() + " names no Package, so it is refused" };
         check_guest_text("package name", identifier);
@@ -1831,7 +1842,8 @@ std::filesystem::path bundled_installer_program()
 
 void check_deb_data_archive(const std::filesystem::path& archive, const std::filesystem::path& scratch)
 {
-    static_cast<void>(extract_deb_data(archive, scratch));
+    std::map<std::string, mode_t> directory_modes;
+    static_cast<void>(extract_deb_data(archive, scratch, directory_modes));
 }
 
 std::optional<std::filesystem::path> resolve_guest_path(const std::filesystem::path& root, const std::string& folder,

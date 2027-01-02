@@ -337,6 +337,40 @@ void RootFolder::make_directories(std::string_view guest) const
     static_cast<void>(locate(path_, guest, true, true));
 }
 
+bool RootFolder::make_directory(std::string_view guest) const
+{
+    const auto location = *locate(path_, guest, true, false);
+    if (location.name.empty())
+        throw ClientError { "cannot make " + location.host.string() + ": it is the root" };
+    if (const auto existing = status_at(location)) {
+        if (S_ISDIR(existing->st_mode))
+            return false;
+        if (S_ISLNK(existing->st_mode)) {
+            static_cast<void>(locate(path_, guest, true, true));
+            return false;
+        }
+        throw ClientError { location.host.string() + " is not a folder" };
+    }
+    if (::mkdirat(location.directory.get(), location.name.c_str(), 0700) != 0)
+        throw ClientError { "cannot make " + location.host.string() + ": " + std::strerror(errno) };
+    return true;
+}
+
+void RootFolder::set_directory_mode(std::string_view guest, mode_t mode) const
+{
+    const auto found = locate(path_, guest, false, false);
+    if (!found)
+        throw ClientError { "cannot set the mode of " + std::string { guest } + ": it does not exist" };
+    if (found->name.empty()) {
+        if (::fchmod(found->directory.get(), mode) != 0)
+            throw ClientError { "cannot set the mode of " + found->host.string() + ": " + std::strerror(errno) };
+        return;
+    }
+    Descriptor folder { ::openat(found->directory.get(), found->name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW) };
+    if (folder.get() < 0 || ::fchmod(folder.get(), mode) != 0)
+        throw ClientError { "cannot set the mode of " + found->host.string() + ": " + std::strerror(errno) };
+}
+
 void RootFolder::write_file(std::string_view guest, std::string_view bytes, mode_t mode) const
 {
     const auto location = *locate(path_, guest, true, false);
