@@ -118,7 +118,12 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                     throw ClientError(message: "connect returned no connection.")
                 }
                 let connection = Int(number)
-                _ = try Client.object("request", ["connection": connection, "command": "subscribe frames 10"])
+                do {
+                    _ = try Client.object("request", ["connection": connection, "command": "subscribe frames 10"])
+                } catch {
+                    _ = try? Client.object("close", ["connection": connection])
+                    throw error
+                }
                 DispatchQueue.main.async {
                     self.connected(connection)
                 }
