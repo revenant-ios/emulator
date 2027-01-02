@@ -118,19 +118,17 @@ private final class Thumbnailer {
                 return .interrupted(delivered: delivered)
             }
             guard let event = reply as? [String: Any] else { continue }
-            switch event.text("type") {
-            case "frame":
-                guard let encoded = event.text("data"), let data = Data(base64Encoded: encoded),
-                      let image = Self.thumbnail(data) else { continue }
-                deliver(id, image)
-                delivered = true
-            case "bye":
+            let type = event.text("type")
+            if SessionLink.ended(type) {
                 return .ended
-            case "closed":
-                return .interrupted(delivered: delivered)
-            default:
-                continue
             }
+            if SessionLink.interrupted(type) {
+                return .interrupted(delivered: delivered)
+            }
+            guard type == "frame", let encoded = event.text("data"), let data = Data(base64Encoded: encoded),
+                  let image = Self.thumbnail(data) else { continue }
+            deliver(id, image)
+            delivered = true
         }
         return .interrupted(delivered: delivered)
     }

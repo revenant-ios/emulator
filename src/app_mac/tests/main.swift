@@ -9,6 +9,7 @@ let suites: [(name: String, run: () -> Void)] = [
     ("thumbnail feed", testThumbnailFeed),
     ("delete app", testDeleteApp),
     ("new session keyboard", testNewSessionKeyboard),
+    ("session link", testSessionLink),
 ]
 
 for suite in suites {

@@ -9,6 +9,7 @@ enum LiveEvent {
     case frame(NSImage)
     case record(String)
     case ended(Error?)
+    case interrupted(Error?)
 }
 
 final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
@@ -27,6 +28,8 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
     private let captionHeight: CGFloat = 34
     private var connection: Int?
     private var framesSubscribed = true
+    private var hasConnected = false
+    private var reconnectDelay: TimeInterval = 0
     private var screenSize = CGSize.zero
     private var reader: Thread?
     private var ended = false
@@ -152,9 +155,45 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                 }
             } catch {
                 DispatchQueue.main.async {
-                    self.end(error)
+                    if self.hasConnected {
+                        self.lost(error)
+                    } else {
+                        self.end(error)
+                    }
                 }
             }
+        }
+    }
+
+    private func lost(_ reason: Error?) {
+        guard !ended, !closing else { return }
+        reader?.cancel()
+        reader = nil
+        if let connection {
+            self.connection = nil
+            control.async {
+                _ = try? Client.object("close", ["connection": connection])
+            }
+        }
+        let id = session.id
+        let calls = ClientCalls()
+        control.async {
+            let gone = SessionLink.gone(id, calls: calls)
+            DispatchQueue.main.async {
+                if gone {
+                    self.end(reason)
+                } else {
+                    self.scheduleConnect()
+                }
+            }
+        }
+    }
+
+    private func scheduleConnect() {
+        reconnectDelay = min(max(reconnectDelay * 2, 1), 30)
+        DispatchQueue.main.asyncAfter(deadline: .now() + reconnectDelay) { [weak self] in
+            guard let self, !self.ended, !self.closing else { return }
+            self.connect()
         }
     }
 
@@ -164,6 +203,9 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
             return
         }
         self.connection = connection
+        hasConnected = true
+        reconnectDelay = 0
+        framesSubscribed = true
         if !isVisible {
             setFramesSubscribed(false)
         }
@@ -186,7 +228,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                 reply = try Client.call("next_event", ["connection": connection, "timeout_ms": 200])
             } catch {
                 if !Thread.current.isCancelled {
-                    deliver(.ended(error))
+                    deliver(.interrupted(error))
                 }
                 return
             }
@@ -203,8 +245,11 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
                 if let text = event.text("text") {
                     deliver(.record(text))
                 }
-            case "bye", "closed":
+            case let type where SessionLink.ended(type):
                 deliver(.ended(nil))
+                return
+            case let type where SessionLink.interrupted(type):
+                deliver(.interrupted(nil))
                 return
             default:
                 continue
@@ -222,6 +267,8 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
             logController?.append(text)
         case .ended(let reason):
             end(reason)
+        case .interrupted(let reason):
+            lost(reason)
         }
     }
 
