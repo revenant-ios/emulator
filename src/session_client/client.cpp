@@ -1450,7 +1450,7 @@ std::vector<Firmware> installed_firmware(const std::optional<std::filesystem::pa
                     device.path().filename().string(),
                     name.substr(0, separator),
                     separator == std::string::npos ? std::string { } : name.substr(separator + 1U),
-                    FirmwareState::Installed, rootfs, 0, true });
+                    FirmwareState::Installed, rootfs, 0, 0, true });
             }
         }
     }
