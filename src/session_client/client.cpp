@@ -804,21 +804,41 @@ LaunchResult launch_session(const LaunchOptions& options)
 
 namespace {
 
+    void signal_spawned(pid_t pid, int signal_number)
+    {
+        std::lock_guard lock { spawned_supervisors_mutex };
+        if (spawned_supervisors.contains(pid))
+            ::kill(pid, signal_number);
+    }
+
+    bool reap_if_exited(pid_t pid)
+    {
+        std::lock_guard lock { spawned_supervisors_mutex };
+        if (!spawned_supervisors.contains(pid))
+            return true;
+        int status = 0;
+        const auto reaped = ::waitpid(pid, &status, WNOHANG);
+        if (reaped == pid || (reaped < 0 && errno == ECHILD)) {
+            spawned_supervisors.erase(pid);
+            return true;
+        }
+        return false;
+    }
+
     void terminate_launched(pid_t pid)
     {
         if (pid <= 0)
             return;
-        ::kill(pid, SIGTERM);
+        signal_spawned(pid, SIGTERM);
         const auto deadline = Clock::now() + std::chrono::seconds { 15 };
-        int status = 0;
         while (Clock::now() < deadline) {
-            const auto reaped = ::waitpid(pid, &status, WNOHANG);
-            if (reaped == pid || (reaped < 0 && errno != EINTR))
+            if (reap_if_exited(pid))
                 return;
             ::usleep(20'000);
         }
-        ::kill(pid, SIGKILL);
-        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+        signal_spawned(pid, SIGKILL);
+        while (!reap_if_exited(pid))
+            ::usleep(20'000);
     }
 
 }
