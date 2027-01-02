@@ -1377,6 +1377,15 @@ InstallResult install_package(const SessionRecord& session, const std::filesyste
         } else {
             std::filesystem::path bundle = package;
             if (result.package.kind == PackageKind::Ipa) {
+                const auto listing = capture_output("/usr/bin/unzip", { "-Z1", package.string() });
+                if (!listing)
+                    throw RefusedError { "cannot list " + package.filename().string() + ", so it is refused" };
+                std::vector<std::string> names;
+                for (const auto& line : split_on(*listing, "\n")) {
+                    if (!line.empty())
+                        names.push_back(line);
+                }
+                refuse_escaping_names(names);
                 if (!capture_output("/usr/bin/ditto", { "-x", "-k", package.string(), scratch.string() }))
                     throw RefusedError { "cannot unpack " + package.filename().string() };
                 refuse_unsafe_tree(scratch);

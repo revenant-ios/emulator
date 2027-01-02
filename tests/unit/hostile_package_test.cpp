@@ -108,8 +108,8 @@ int main(int argc, char** argv)
     bool refused = false;
     try {
         static_cast<void>(emulator::client::install_package(session, escape, std::chrono::seconds { 1 }));
-    } catch (const emulator::client::RefusedError&) {
-        refused = true;
+    } catch (const emulator::client::RefusedError& error) {
+        refused = std::string { error.what() }.find("leaves the root") != std::string::npos;
     }
     CHECK(refused);
     CHECK(!found_under(root / "home", "escaped-by-ipa"));
