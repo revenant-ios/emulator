@@ -30,6 +30,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/clonefile.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
@@ -713,6 +714,63 @@ std::size_t reap_spawned_supervisors()
     return reaped_count;
 }
 
+namespace {
+
+    constexpr int run_lock_descriptor = 3;
+    constexpr std::string_view kept_marker = "kept";
+
+    class RunGuard {
+    public:
+        RunGuard(int lock, std::filesystem::path folder, std::filesystem::path lock_file)
+            : lock_ { lock }, folder_ { std::move(folder) }, lock_file_ { std::move(lock_file) }
+        {
+        }
+        ~RunGuard()
+        {
+            if (!keep_) {
+                std::error_code ignored;
+                std::filesystem::remove_all(folder_, ignored);
+                ::unlink(lock_file_.c_str());
+            }
+            ::close(lock_);
+        }
+        RunGuard(const RunGuard&) = delete;
+        RunGuard& operator=(const RunGuard&) = delete;
+
+        [[nodiscard]] int lock() const { return lock_; }
+        void keep() { keep_ = true; }
+
+    private:
+        int lock_;
+        std::filesystem::path folder_;
+        std::filesystem::path lock_file_;
+        bool keep_ { false };
+    };
+
+    void reap_abandoned_runs(const std::filesystem::path& runs)
+    {
+        std::error_code error;
+        for (const auto& entry : std::filesystem::directory_iterator { runs, error }) {
+            const auto name = entry.path().filename().string();
+            if (!name.starts_with("run-") || !name.ends_with(".lock"))
+                continue;
+            const auto folder = runs / (name.substr(0, name.size() - std::string_view { ".lock" }.size()) + ".noindex");
+            const auto descriptor = ::open(entry.path().c_str(), O_RDONLY | O_CLOEXEC);
+            if (descriptor < 0)
+                continue;
+            if (::flock(descriptor, LOCK_EX | LOCK_NB) == 0) {
+                std::error_code ignored;
+                if (!std::filesystem::exists(folder / std::string { kept_marker }, ignored)) {
+                    std::filesystem::remove_all(folder, ignored);
+                    ::unlink(entry.path().c_str());
+                }
+            }
+            ::close(descriptor);
+        }
+    }
+
+}
+
 void check_socket_folder(const std::filesystem::path& sessions_folder)
 {
     sockaddr_un address { };
@@ -729,6 +787,7 @@ LaunchResult launch_session(const LaunchOptions& options)
 {
     check_socket_folder(options.sessions_folder);
     reap_spawned_supervisors();
+    reap_abandoned_runs(options.runs_folder);
     if (options.time_dilation < 1 || options.time_dilation > 16)
         throw ClientError { "the time dilation must be from 1 to 16, not " + std::to_string(options.time_dilation) };
     if (!std::filesystem::is_regular_file(options.supervisor_program))
@@ -741,8 +800,18 @@ LaunchResult launch_session(const LaunchOptions& options)
     if (std::find(devices.begin(), devices.end(), options.device) == devices.end())
         throw ClientError { "the emulator cannot start " + options.device };
     const auto token = random_token();
+    const auto lock_file = options.runs_folder / ("run-" + token + ".lock");
+    std::filesystem::create_directories(options.runs_folder);
+    const auto lock = ::open(lock_file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (lock < 0)
+        throw ClientError { "cannot create " + lock_file.string() + ": " + errno_text() };
+    if (::flock(lock, LOCK_EX) != 0) {
+        ::close(lock);
+        throw ClientError { "cannot lock " + lock_file.string() + ": " + errno_text() };
+    }
     LaunchResult result;
     result.run_folder = options.runs_folder / ("run-" + token + ".noindex");
+    RunGuard guard { lock, result.run_folder, lock_file };
     std::filesystem::create_directories(result.run_folder);
     if (::chmod(result.run_folder.c_str(), 0700) != 0)
         throw ClientError { "cannot restrict " + result.run_folder.string() + " to its owner: " + errno_text() };
@@ -768,6 +837,7 @@ LaunchResult launch_session(const LaunchOptions& options)
         "--network", options.network, "--graphics", options.graphics,
         "--host-cache", options.cache_folder.string(),
         "--frame-source", options.dialect == EmulatorDialect::ILEmu ? "shared" : "png",
+        "--run-lock", std::to_string(run_lock_descriptor),
     };
     if (!options.label.empty()) {
         arguments.push_back("--label");
@@ -787,6 +857,7 @@ LaunchResult launch_session(const LaunchOptions& options)
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
     posix_spawn_file_actions_addopen(&actions, 1, result.log_file.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    posix_spawn_file_actions_adddup2(&actions, guard.lock(), run_lock_descriptor);
     posix_spawn_file_actions_adddup2(&actions, 1, 2);
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
@@ -797,8 +868,9 @@ LaunchResult launch_session(const LaunchOptions& options)
     posix_spawnattr_destroy(&attributes);
     if (spawned != 0)
         throw ClientError { "cannot start " + program + ": " + std::strerror(spawned) };
-    std::lock_guard lock { spawned_supervisors_mutex };
+    std::lock_guard owner { spawned_supervisors_mutex };
     spawned_supervisors.insert(result.pid);
+    guard.keep();
     return result;
 }
 
@@ -853,6 +925,8 @@ StartedSession start_session(const LaunchOptions& options, std::chrono::millisec
         return StartedSession { std::move(record), launched.run_folder };
     } catch (...) {
         terminate_launched(launched.pid);
+        std::error_code ignored;
+        std::filesystem::remove_all(launched.run_folder, ignored);
         throw;
     }
 }

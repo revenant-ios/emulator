@@ -158,6 +158,7 @@ struct Options {
     std::string graphics;
     std::string host_cache;
     std::string frame_source { "png" };
+    int run_lock { -1 };
     std::filesystem::path emulator;
     std::vector<std::string> emulator_arguments;
 };
@@ -197,6 +198,7 @@ Options parse_options(int argc, char** argv)
     options.network = optional("--network");
     options.graphics = optional("--graphics");
     options.host_cache = optional("--host-cache");
+    options.run_lock = values.contains("--run-lock") ? std::stoi(values["--run-lock"]) : -1;
     if (values.contains("--frame-source")) {
         if (!frame_format_from_name(values["--frame-source"]))
             throw std::runtime_error { "--frame-source must be png or shared" };
@@ -262,6 +264,7 @@ public:
             std::filesystem::remove_all(options_.run_folder, ignored);
         } else {
             log_line("[session] the emulator did not exit cleanly; the run folder is kept");
+            std::ofstream { options_.run_folder / "kept" };
         }
         return exit_status_;
     }
@@ -328,6 +331,8 @@ private:
         posix_spawn_file_actions_adddup2(&actions, to_child[0], 0);
         posix_spawn_file_actions_adddup2(&actions, from_child[1], 1);
         posix_spawn_file_actions_adddup2(&actions, from_child[1], 2);
+        if (options_.run_lock >= 0)
+            posix_spawn_file_actions_adddup2(&actions, options_.run_lock, options_.run_lock);
         const auto program = options_.emulator.string();
         posix_spawnattr_t attributes;
         posix_spawnattr_init(&attributes);

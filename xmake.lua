@@ -306,6 +306,17 @@ target("emulator_cli_numbers_test")
         return import("revenant.host_test", {anonymous = true}).run(target, opt)
     end)
 
+target("emulator_launch_cleanup_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/launch_cleanup_test.cpp")
+    add_deps("emulator_session_client")
+    add_tests("launch_cleanup")
+    on_test(function (target, opt)
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("launch-cleanup")}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
+
 target("emulator_file_io_test")
     set_kind("binary")
     set_default(false)
