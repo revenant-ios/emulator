@@ -88,6 +88,7 @@ int main(int argc, char** argv)
     std::filesystem::create_directories(root);
 
     const auto fresh = root / "fresh";
+    std::filesystem::create_directories(fresh);
     emulator::client::keep_screen_lit(fresh);
     const auto created = load(fresh / preferences);
     CHECK(integer(created, CFSTR("autoLockTime")) == -1);

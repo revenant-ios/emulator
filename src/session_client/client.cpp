@@ -39,6 +39,7 @@
 
 #include "session_protocol/file_io.hpp"
 #include "session_protocol/session_registry.hpp"
+#include "session_client/rootfs.hpp"
 
 namespace emulator::client {
 
@@ -99,50 +100,51 @@ namespace {
         return text;
     }
 
+    bool regular_file_at(const RootFolder& root, std::string_view guest)
+    {
+        const auto status = root.lstat(guest);
+        return status && S_ISREG(status->st_mode);
+    }
+
     void mark_setup_done(const std::filesystem::path& rootfs, std::optional<int> setup_version)
     {
         const auto plutil = std::string { "/usr/bin/plutil" };
-        const auto preferences = rootfs / "private/var/mobile/Library/Preferences";
-        std::filesystem::create_directories(preferences);
+        const RootFolder root { rootfs };
+        const std::string preferences = "/private/var/mobile/Library/Preferences";
+        root.make_directories(preferences);
         for (const auto* name : { "com.apple.purplebuddy", "com.apple.purplebuddy.notbackedup" }) {
-            const auto file = preferences / (std::string { name } + ".plist");
-            if (!std::filesystem::is_regular_file(file))
-                capture_output(plutil, { "-create", "binary1", file.string() });
+            const auto guest = preferences + "/" + name + ".plist";
+            const auto file = root.host_path(guest).string();
+            if (!regular_file_at(root, guest))
+                capture_output(plutil, { "-create", "binary1", file });
             for (const auto* key : { "SetupDone", "SetupFinishedAllSteps", "AssistantPresented" })
-                capture_output(plutil, { "-replace", key, "-bool", "YES", file.string() });
+                capture_output(plutil, { "-replace", key, "-bool", "YES", file });
             if (setup_version)
-                capture_output(plutil, { "-replace", "SetupVersion", "-integer", std::to_string(*setup_version), file.string() });
+                capture_output(plutil, { "-replace", "SetupVersion", "-integer", std::to_string(*setup_version), file });
         }
-        const auto ark = rootfs / "private/var/root/Library/Lockdown/data_ark.plist";
-        std::filesystem::create_directories(ark.parent_path());
-        if (!std::filesystem::is_regular_file(ark))
-            capture_output(plutil, { "-create", "xml1", ark.string() });
-        capture_output(plutil, { "-replace", "com\\.apple\\.purplebuddy-SetupState", "-string", "DONE", ark.string() });
+        const std::string ark = "/private/var/root/Library/Lockdown/data_ark.plist";
+        root.make_directories("/private/var/root/Library/Lockdown");
+        if (!regular_file_at(root, ark))
+            capture_output(plutil, { "-create", "xml1", root.host_path(ark).string() });
+        capture_output(plutil, { "-replace", "com\\.apple\\.purplebuddy-SetupState", "-string", "DONE", root.host_path(ark).string() });
     }
 
     void place_guest_installer(const std::filesystem::path& rootfs, const std::filesystem::path& program)
     {
-        const auto installed = rootfs / std::string { guest_installer };
-        std::filesystem::create_directories(installed.parent_path());
-        std::filesystem::copy_file(program, installed, std::filesystem::copy_options::overwrite_existing);
-        std::filesystem::permissions(installed, std::filesystem::perms::owner_all | std::filesystem::perms::group_read |
-            std::filesystem::perms::group_exec | std::filesystem::perms::others_read | std::filesystem::perms::others_exec);
+        const RootFolder root { rootfs };
+        root.copy_file(program, "/" + std::string { guest_installer }, 0755);
         const auto sblaunch = program.parent_path() / "revenant-sblaunch";
-        if (std::filesystem::is_regular_file(sblaunch)) {
-            const auto launcher = rootfs / "private/var/revenant/libexec/revenant-sblaunch";
-            std::filesystem::copy_file(sblaunch, launcher, std::filesystem::copy_options::overwrite_existing);
-            std::filesystem::permissions(launcher, std::filesystem::perms::owner_all | std::filesystem::perms::group_read |
-                std::filesystem::perms::group_exec | std::filesystem::perms::others_read | std::filesystem::perms::others_exec);
-        }
-        std::filesystem::create_directories(rootfs / std::string { guest_install_folder } / "requests");
-        std::filesystem::create_directories(rootfs / std::string { guest_install_folder } / "staging");
+        if (std::filesystem::is_regular_file(sblaunch))
+            root.copy_file(sblaunch, "/private/var/revenant/libexec/revenant-sblaunch", 0755);
+        root.make_directories("/" + std::string { guest_install_folder } + "/requests");
+        root.make_directories("/" + std::string { guest_install_folder } + "/staging");
         const auto line = "bsexec .. /" + std::string { guest_installer } + "\n";
-        const auto conf = rootfs / "private/etc/launchd.conf";
-        auto text = read_file_text(conf);
+        const std::string conf = "/private/etc/launchd.conf";
+        auto text = root.read_file(conf).value_or(std::string { });
         if (text.find(line) == std::string::npos) {
             if (!text.empty() && text.back() != '\n')
                 text += '\n';
-            protocol::write_file_checked(conf, text + line);
+            root.write_file(conf, text + line);
         }
     }
 
@@ -949,16 +951,6 @@ namespace {
         return std::filesystem::path { session.run_folder } / "rootfs";
     }
 
-    std::filesystem::path install_folder_of(const SessionRecord& session)
-    {
-        if (session.run_folder.empty())
-            throw ClientError { "session " + session.id + " does not name its run folder, so it cannot take an install" };
-        const auto folder = rootfs_of(session) / std::string { guest_install_folder };
-        if (!std::filesystem::is_directory(folder))
-            throw ClientError { "session " + session.id + " has no guest installer: " + folder.string() + " is missing" };
-        return folder;
-    }
-
     std::map<std::string, std::string> result_fields(const std::string& text)
     {
         std::map<std::string, std::string> fields;
@@ -972,28 +964,38 @@ namespace {
         return fields;
     }
 
+    RootFolder install_root(const SessionRecord& session)
+    {
+        if (session.run_folder.empty())
+            throw ClientError { "session " + session.id + " does not name its run folder, so it cannot take an install" };
+        RootFolder root { rootfs_of(session) };
+        const auto folder = root.lstat("/" + std::string { guest_install_folder });
+        if (!folder || !S_ISDIR(folder->st_mode))
+            throw ClientError { "session " + session.id + " has no guest installer: " + std::string { guest_install_folder } + " is missing" };
+        return root;
+    }
+
     GuestAnswer ask_guest(const SessionRecord& session, const std::string& body, std::chrono::milliseconds timeout,
         std::string_view output_suffix = { })
     {
-        const auto requests = install_folder_of(session) / "requests";
+        const auto root = install_root(session);
+        const auto requests = "/" + std::string { guest_install_folder } + "/requests";
         const auto token = random_token();
-        const auto request = requests / (token + ".request");
-        const auto results = requests / (token + ".result");
-        const auto temporary = requests / (token + ".request.tmp");
-        const auto output = requests / (token + std::string { output_suffix });
-        {
-            protocol::write_file_checked(temporary, body);
-        }
-        std::filesystem::rename(temporary, request);
+        const auto request = requests + "/" + token + ".request";
+        const auto results = requests + "/" + token + ".result";
+        const auto temporary = requests + "/" + token + ".request.tmp";
+        const auto output = requests + "/" + token + std::string { output_suffix };
+        root.write_file(temporary, body);
+        root.rename(temporary, request);
         const auto deadline = Clock::now() + timeout;
-        while (!std::filesystem::exists(results)) {
+        while (!root.lstat(results)) {
             if (Clock::now() >= deadline) {
                 throw ClientError { "the guest installer of session " + session.id + " did not answer within " +
-                    std::to_string(timeout.count()) + " ms; its request is " + request.string() };
+                    std::to_string(timeout.count()) + " ms; its request is " + root.host_path(request).string() };
             }
             std::this_thread::sleep_for(std::chrono::milliseconds { 200 });
         }
-        const auto fields = result_fields(read_file_text(results));
+        const auto fields = result_fields(root.read_file(results).value_or(std::string { }));
         const auto field = [&fields](const std::string& key) {
             const auto found = fields.find(key);
             return found == fields.end() ? std::string { } : found->second;
@@ -1003,13 +1005,12 @@ namespace {
         answer.error = field("error");
         if (!field("detail").empty())
             answer.details = split_on(field("detail"), " | ");
-        std::error_code ignored;
-        if (!output_suffix.empty() && std::filesystem::exists(output)) {
-            answer.output = read_file_text(output);
-            std::filesystem::remove(output, ignored);
+        if (!output_suffix.empty() && root.lstat(output)) {
+            answer.output = root.read_file(output).value_or(std::string { });
+            root.remove(output);
         }
-        std::filesystem::remove(request, ignored);
-        std::filesystem::remove(results, ignored);
+        root.remove(request);
+        root.remove(results);
         return answer;
     }
 
@@ -1039,21 +1040,37 @@ namespace {
             magic == 0xcafebabeU || magic == 0xcefaedfeU || magic == 0xcffaedfeU || magic == 0xbebafecaU);
     }
 
-    void set_package_modes(const std::filesystem::path& bundle)
+    void place_tree(const RootFolder& root, const std::filesystem::path& source, const std::string& guest)
     {
-        std::filesystem::permissions(bundle, std::filesystem::perms::owner_all | std::filesystem::perms::group_read |
-            std::filesystem::perms::group_exec | std::filesystem::perms::others_read | std::filesystem::perms::others_exec);
-        for (const auto& entry : std::filesystem::recursive_directory_iterator { bundle }) {
-            if (entry.is_directory()) {
-                std::filesystem::permissions(entry.path(), std::filesystem::perms::owner_all |
-                    std::filesystem::perms::group_read | std::filesystem::perms::group_exec |
-                    std::filesystem::perms::others_read | std::filesystem::perms::others_exec);
+        for (const auto& entry : std::filesystem::recursive_directory_iterator { source }) {
+            const auto relative = std::filesystem::relative(entry.path(), source).generic_string();
+            const auto target = "/" + guest + (guest.empty() ? "" : "/") + relative;
+            if (entry.is_symlink()) {
+                root.make_symlink(target, std::filesystem::read_symlink(entry.path()).string());
+            } else if (entry.is_directory()) {
+                root.make_directories(target);
             } else if (entry.is_regular_file()) {
-                const auto executable = is_macho_file(entry.path());
-                std::filesystem::permissions(entry.path(), std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
-                    std::filesystem::perms::group_read | std::filesystem::perms::others_read |
-                    (executable ? std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec |
-                        std::filesystem::perms::others_exec : std::filesystem::perms::none));
+                root.copy_file(entry.path(), target, static_cast<mode_t>(entry.status().permissions()) & 07777);
+            } else {
+                throw RefusedError { relative + " is neither a folder, a link nor a regular file, so it is refused" };
+            }
+        }
+    }
+
+    void copy_tree(const RootFolder& root, const std::filesystem::path& source, const std::string& guest)
+    {
+        root.make_directories(guest);
+        for (const auto& entry : std::filesystem::recursive_directory_iterator { source }) {
+            const auto relative = std::filesystem::relative(entry.path(), source).generic_string();
+            const auto target = guest + "/" + relative;
+            if (entry.is_symlink())
+                throw RefusedError { relative + " is a symbolic link; a package with links is refused" };
+            if (entry.is_directory()) {
+                root.make_directories(target);
+            } else if (entry.is_regular_file()) {
+                root.copy_file(entry.path(), target, is_macho_file(entry.path()) ? 0755 : 0644);
+            } else {
+                throw RefusedError { relative + " is neither a folder nor a regular file, so it is refused" };
             }
         }
     }
@@ -1089,15 +1106,14 @@ namespace {
         return joined;
     }
 
-    std::optional<std::filesystem::path> guest_path_under(const std::filesystem::path& root, const std::string& folder,
-        const std::string& guest)
+    std::optional<std::string> guest_path_inside(const std::string& folder, const std::string& guest)
     {
         if (!guest.starts_with("/"))
             return std::nullopt;
         const auto normalized = normalized_inside("", guest.substr(1));
         if (!normalized || !normalized->starts_with(folder + "/"))
             return std::nullopt;
-        return root / *normalized;
+        return "/" + *normalized;
     }
 
     void refuse_unsafe_deb_data(const std::filesystem::path& archive)
@@ -1226,23 +1242,19 @@ namespace {
                 ", so it is refused." };
         }
 
-        const auto root = rootfs_of(session);
-        const auto applications = root / "Applications";
-        const auto target = applications / bundle.filename();
-        std::filesystem::create_directories(applications);
-        std::error_code ignored;
-        std::filesystem::remove_all(target, ignored);
-        std::filesystem::copy(bundle, target,
-            std::filesystem::copy_options::recursive | std::filesystem::copy_options::copy_symlinks);
-        set_package_modes(target);
+        const auto root = install_root(session);
+        const auto guest = "/Applications/" + bundle.filename().string();
+        root.make_directories("/Applications");
+        root.remove(guest);
+        copy_tree(root, bundle, guest);
         if (!signed_all) {
             const auto ldid = find_ldid();
             if (!ldid)
                 throw RefusedError { name + " is not signed, and no ldid was found to sign it ad hoc" };
-            if (!capture_output(*ldid, { "-S", (target / app.executable_name).string() }))
+            const auto executable = root.host_path(guest + "/" + app.executable_name).string();
+            if (!capture_output(*ldid, { "-S", executable }))
                 throw RefusedError { name + " could not be signed ad hoc with " + ldid->string() };
         }
-        const auto guest = "/Applications/" + bundle.filename().string();
         result.answer = ask_guest(session, "kind=refresh\nidentifier=" + app.bundle_identifier + "\nowned=" + guest + "\n", timeout);
         result.package.bundle_identifier = app.bundle_identifier;
         result.package.display_name = name;
@@ -1252,19 +1264,16 @@ namespace {
     void install_deb(const SessionRecord& session, const std::filesystem::path& package, const std::filesystem::path& scratch,
         InstallResult& result, std::chrono::milliseconds timeout)
     {
-        const auto folder = install_folder_of(session);
-        const auto rootfs = rootfs_of(session);
-        if (std::filesystem::is_regular_file(rootfs / "usr" / "bin" / "dpkg")) {
+        const auto root = install_root(session);
+        if (regular_file_at(root, "/usr/bin/dpkg")) {
             check_guest_text("package file", package.filename().string());
             const auto token = random_token();
-            const auto staged = folder / "staging" / token;
-            std::filesystem::create_directories(staged);
-            std::filesystem::copy_file(package, staged / package.filename());
-            const auto body = "kind=deb\npath=/" + std::string { guest_install_folder } + "/staging/" + token + "/" +
-                package.filename().string() + "\n";
+            const auto staged = "/" + std::string { guest_install_folder } + "/staging/" + token;
+            root.make_directories(staged);
+            root.copy_file(package, staged + "/" + package.filename().string(), 0644);
+            const auto body = "kind=deb\npath=" + staged + "/" + package.filename().string() + "\n";
             result.answer = ask_guest(session, body, timeout);
-            std::error_code ignored;
-            std::filesystem::remove_all(staged, ignored);
+            root.remove(staged);
             return;
         }
         const auto members = ar_members(package);
@@ -1316,11 +1325,10 @@ namespace {
             while (entry.size() > 1 && entry.back() == '/')
                 entry.pop_back();
             check_guest_text("package path", entry);
-            if (!std::filesystem::exists(rootfs / entry) && !std::filesystem::is_symlink(rootfs / entry))
+            if (!root.lstat("/" + entry))
                 created.push_back(entry);
         }
-        if (!capture_output("/bin/cp", { "-Rp", staging_data.string() + "/.", rootfs.string() }))
-            throw RefusedError { "cannot place the data of " + package.filename().string() + " into " + rootfs.string() };
+        place_tree(root, staging_data, "");
         if (identifier.empty())
             throw RefusedError { package.filename().string() + " names no Package, so it is refused" };
         check_guest_text("package name", identifier);
@@ -1456,12 +1464,12 @@ std::vector<InstalledApplication> installed_applications(const SessionRecord& se
     }
     if (output.empty())
         throw ClientError { "the guest named no list of the " + type + " applications" };
-    const auto file = guest_path_under(rootfs_of(session), std::string { guest_install_folder }, output);
+    const auto file = guest_path_inside(std::string { guest_install_folder }, output);
     if (!file)
         throw ClientError { "the guest named " + output + " for its list, which is outside the install folder" };
-    const auto text = read_file_text(*file);
-    std::error_code ignored;
-    std::filesystem::remove(*file, ignored);
+    const auto root = install_root(session);
+    const auto text = root.read_file(*file).value_or(std::string { });
+    root.remove(*file);
     std::vector<InstalledApplication> applications;
     for (const auto& line : split_on(text, "\n")) {
         const auto columns = split_on(line, "\t");
@@ -1708,7 +1716,10 @@ void check_deb_data_archive(const std::filesystem::path& archive)
 std::optional<std::filesystem::path> resolve_guest_path(const std::filesystem::path& root, const std::string& folder,
     const std::string& guest)
 {
-    return guest_path_under(root, folder, guest);
+    const auto inside = guest_path_inside(folder, guest);
+    if (!inside)
+        return std::nullopt;
+    return root / inside->substr(1);
 }
 
 std::vector<std::uint8_t> capture_screenshot(Connection& connection, const std::filesystem::path& folder,

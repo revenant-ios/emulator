@@ -5,20 +5,20 @@
 #include "session_client/screen.hpp"
 
 #include "session_client/client.hpp"
-#include "session_protocol/file_io.hpp"
+#include "session_client/rootfs.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
 
 #include <cstdint>
-#include <fstream>
-#include <iterator>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
 namespace emulator::client {
 namespace {
 
-    constexpr std::string_view springboard_preferences = "private/var/mobile/Library/Preferences/com.apple.springboard.plist";
+    constexpr std::string_view springboard_preferences = "/private/var/mobile/Library/Preferences/com.apple.springboard.plist";
 
     class Owned {
     public:
@@ -45,18 +45,17 @@ namespace {
         CFTypeRef object_;
     };
 
-    Owned read_preferences(const std::filesystem::path& file)
+    Owned read_preferences(const std::optional<std::string>& bytes, std::string_view name)
     {
-        if (!std::filesystem::is_regular_file(file))
+        if (!bytes)
             return Owned { CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
                 &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
-        std::ifstream input { file, std::ios::binary };
-        const std::vector<std::uint8_t> bytes { std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> { } };
-        Owned data { CFDataCreate(kCFAllocatorDefault, bytes.data(), static_cast<CFIndex>(bytes.size())) };
+        Owned data { CFDataCreate(kCFAllocatorDefault, reinterpret_cast<const std::uint8_t*>(bytes->data()),
+            static_cast<CFIndex>(bytes->size())) };
         Owned list { CFPropertyListCreateWithData(kCFAllocatorDefault, static_cast<CFDataRef>(data.get()),
             kCFPropertyListMutableContainers, nullptr, nullptr) };
         if (!list.get() || CFGetTypeID(list.get()) != CFDictionaryGetTypeID())
-            throw ClientError { file.string() + " is not a property list dictionary" };
+            throw ClientError { std::string { name } + " is not a property list dictionary" };
         return Owned { list.release() };
     }
 
@@ -64,9 +63,9 @@ namespace {
 
 void keep_screen_lit(const std::filesystem::path& rootfs)
 {
-    const auto file = rootfs / std::string { springboard_preferences };
-    std::filesystem::create_directories(file.parent_path());
-    auto preferences = read_preferences(file);
+    const RootFolder root { rootfs };
+    root.make_directories("/private/var/mobile/Library/Preferences");
+    auto preferences = read_preferences(root.read_file(springboard_preferences), springboard_preferences);
 
     const std::int32_t never = -1;
     Owned auto_lock { CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &never) };
@@ -77,14 +76,10 @@ void keep_screen_lit(const std::filesystem::path& rootfs)
     Owned encoded { CFPropertyListCreateData(kCFAllocatorDefault, preferences.get(),
         kCFPropertyListBinaryFormat_v1_0, 0, nullptr) };
     if (!encoded.get())
-        throw ClientError { "cannot encode " + file.string() };
+        throw ClientError { "cannot encode " + std::string { springboard_preferences } };
     const std::string_view bytes { reinterpret_cast<const char*>(CFDataGetBytePtr(static_cast<CFDataRef>(encoded.get()))),
         static_cast<std::size_t>(CFDataGetLength(static_cast<CFDataRef>(encoded.get()))) };
-    try {
-        emulator::protocol::write_file_checked(file, bytes);
-    } catch (const std::runtime_error&) {
-        throw ClientError { "cannot write " + file.string() };
-    }
+    root.write_file(springboard_preferences, bytes);
 }
 
 }

@@ -258,6 +258,28 @@ target("emulator_spawn_descriptors_test")
     add_deps("emulator_session_client")
     add_tests("spawn_descriptors")
 
+target("emulator_rootfs_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/rootfs_test.cpp")
+    add_deps("emulator_session_client")
+    add_tests("rootfs")
+    on_test(function (target, opt)
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("rootfs")}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
+
+target("emulator_rootfs_install_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/unit/rootfs_install_test.cpp")
+    add_deps("emulator_session_client")
+    add_tests("rootfs_install")
+    on_test(function (target, opt)
+        opt.runargs = {import("revenant.workspace", {anonymous = true}).fresh("rootfs-install")}
+        return import("revenant.host_test", {anonymous = true}).run(target, opt)
+    end)
+
 target("emulator_file_io_test")
     set_kind("binary")
     set_default(false)
