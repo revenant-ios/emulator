@@ -36,9 +36,20 @@ final class ScreenView: NSView {
 
 final class SessionCollectionView: NSCollectionView {
     var menuProvider: ((NSEvent) -> NSMenu?)?
+    var openSelected: (() -> Void)?
+
+    override var acceptsFirstResponder: Bool { true }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         menuProvider?(event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.specialKey == .carriageReturn || event.specialKey == .enter || event.characters == " " {
+            openSelected?()
+        } else {
+            super.keyDown(with: event)
+        }
     }
 
     var targetChanged: ((IndexPath?) -> Void)?

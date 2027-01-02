@@ -54,6 +54,8 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
         collection.performDrop = { [weak self] index, urls in self?.dropPackages(urls, at: index) }
         collection.dropOnEmptyArea = { [weak self] _ in self?.explainSessionNeeded() }
         collection.setAccessibilityLabel("Sessions")
+        collection.openSelected = { [weak self] in self?.openSelectedSession(nil) }
+        window.initialFirstResponder = collection
 
         scroll.documentView = collection
         scroll.hasVerticalScroller = true
