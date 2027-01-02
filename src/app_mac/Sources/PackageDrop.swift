@@ -74,6 +74,9 @@ enum PackageDrop {
             }
             DispatchQueue.main.async {
                 progress(nil)
+                if !installed.isEmpty {
+                    SessionActivity.applicationsChanged(session.id)
+                }
                 if failures.isEmpty, installed.count == 1, let only = installed.first, only.openable {
                     offerOpen(only, in: session, window: window)
                 } else {
@@ -92,7 +95,22 @@ enum PackageDrop {
         present(alert, in: window) { response in
             guard response == .alertFirstButtonReturn else { return }
             DispatchQueue.global(qos: .userInitiated).async {
-                _ = try? Client.object("launch-app", ["session": session.id, "identifier": application.identifier])
+                let result = Result { () throws -> [String: Any] in
+                    let reply = try Client.object("launch-app", ["session": session.id, "identifier": application.identifier])
+                    if reply.flag("ok") == false {
+                        throw ClientError(message: reply.text("error") ?? "The emulator gave no reason.")
+                    }
+                    return reply
+                }
+                DispatchQueue.main.async {
+                    SessionActivity.applicationsChanged(session.id)
+                    guard case .failure(let error) = result else { return }
+                    let failed = NSAlert()
+                    failed.messageText = "The application could not be opened."
+                    failed.informativeText = error.localizedDescription
+                    failed.addButton(withTitle: "OK")
+                    present(failed, in: window)
+                }
             }
         }
     }

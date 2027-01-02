@@ -26,8 +26,14 @@ struct DeviceState {
 enum SessionActivity {
     static let didChange = Notification.Name("revenant.session-activity.changed")
 
+    static let applicationsDidChange = Notification.Name("revenant.session-applications.changed")
+
     static func post(_ session: String, _ text: String?) {
         NotificationCenter.default.post(name: didChange, object: nil, userInfo: ["session": session, "text": text ?? ""])
+    }
+
+    static func applicationsChanged(_ session: String) {
+        NotificationCenter.default.post(name: applicationsDidChange, object: nil, userInfo: ["session": session])
     }
 
     static func quit(_ identifier: String, name: String, session: String, window: NSWindow?, completion: @escaping () -> Void) {

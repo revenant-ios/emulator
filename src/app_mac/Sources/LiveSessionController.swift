@@ -53,7 +53,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         }
         frameView.setAccessibilityLabel("Session screen")
         let handler = SessionMenu(session: session, window: window, onOpen: nil, onDetails: nil)
-        handler.loadApplications { }
+        handler.refreshApplications()
         menuHandler = handler
         frameView.menuProvider = { [weak self] in self?.menuHandler?.menu(grid: false) }
         NotificationCenter.default.addObserver(self, selector: #selector(activityChanged(_:)),

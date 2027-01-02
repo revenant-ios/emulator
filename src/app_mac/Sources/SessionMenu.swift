@@ -5,13 +5,22 @@
 import AppKit
 
 final class SessionMenu: NSObject, NSMenuDelegate {
+    enum Applications {
+        case loading
+        case loaded
+        case failed(String)
+    }
+
     let session: SessionInfo
     private weak var window: NSWindow?
     private let onOpen: (() -> Void)?
     private let onDetails: (() -> Void)?
     private(set) var applications: [[String: Any]] = []
+    private var applicationState = Applications.loading
     private weak var lockItem: NSMenuItem?
     private weak var quitItem: NSMenuItem?
+    private weak var openItem: NSMenuItem?
+    private weak var deleteItem: NSMenuItem?
 
     init(session: SessionInfo, window: NSWindow?, onOpen: (() -> Void)?, onDetails: (() -> Void)?) {
         self.session = session
@@ -21,21 +30,33 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(stateChanged(_:)),
                                                name: DeviceStateStore.didChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationsChanged(_:)),
+                                               name: SessionActivity.applicationsDidChange, object: nil)
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
     }
 
-    func loadApplications(completion: @escaping () -> Void) {
+    func refreshApplications() {
         let id = session.id
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let reply = try? Client.object("apps", ["session": id])
-            let list = reply?["applications"] as? [[String: Any]] ?? []
-            DispatchQueue.main.async {
-                self?.applications = list
-                self?.applyState()
-                completion()
+            let result = Result { try Client.object("apps", ["session": id]) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                switch result {
+                case .success(let reply):
+                    if let list = reply["applications"] as? [[String: Any]] {
+                        self.applications = list
+                        self.applicationState = .loaded
+                    } else {
+                        self.applicationState = .failed("The client library returned no application list.")
+                    }
+                case .failure(let error):
+                    self.applicationState = .failed(error.localizedDescription)
+                }
+                self.applyApplications()
+                self.applyState()
             }
         }
     }
@@ -43,11 +64,17 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         applyState()
         DeviceStateStore.shared.refresh(session.id)
+        refreshApplications()
     }
 
     @objc private func stateChanged(_ notification: Notification) {
         guard (notification.userInfo?["session"] as? String) == session.id else { return }
         applyState()
+    }
+
+    @objc private func applicationsChanged(_ notification: Notification) {
+        guard (notification.userInfo?["session"] as? String) == session.id else { return }
+        refreshApplications()
     }
 
     private func applyState() {
@@ -69,6 +96,17 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         applications.first(where: { ($0["identifier"] as? String) == identifier }).map { name($0) } ?? identifier
     }
 
+    private var hasDeletableApplications: Bool {
+        guard case .loaded = applicationState else { return false }
+        return applications.contains { ($0["deletable"] as? Bool) == true }
+    }
+
+    private func applyApplications() {
+        openItem?.submenu = applicationsMenu(title: "Open App", action: #selector(openApp(_:))) { _ in true }
+        deleteItem?.submenu = applicationsMenu(title: "Delete App", action: #selector(deleteApp(_:))) { ($0["deletable"] as? Bool) == true }
+        deleteItem?.isHidden = !hasDeletableApplications
+    }
+
     func menu(grid: Bool) -> NSMenu {
         let menu = NSMenu(title: session.displayName)
         menu.delegate = self
@@ -83,16 +121,15 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         add(menu, "Save Screenshot…", #selector(screenshot(_:)))
         add(menu, "Install App…", #selector(install(_:)))
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(submenu(title: "Open App", action: #selector(openApp(_:)), includeUser: true, includeSystem: true))
-        if applications.contains(where: { ($0["deletable"] as? Bool) == true }) {
-            menu.addItem(deleteSubmenu())
-        }
+        openItem = addSubmenuItem(menu, "Open App")
+        deleteItem = addSubmenuItem(menu, "Delete App")
         if onDetails != nil {
             menu.addItem(NSMenuItem.separator())
             add(menu, "Details", #selector(showDetails(_:)))
         }
         menu.addItem(NSMenuItem.separator())
         add(menu, "Stop Session", #selector(stop(_:)))
+        applyApplications()
         applyState()
         return menu
     }
@@ -105,42 +142,49 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         return item
     }
 
-    private func submenu(title: String, action: Selector, includeUser: Bool, includeSystem: Bool) -> NSMenuItem {
-        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        let children = NSMenu(title: title)
-        let users = applications.filter { ($0["type"] as? String) == "User" }
-        let systems = applications.filter { ($0["type"] as? String) == "System" }
-        if includeUser {
-            for application in users.sorted(by: { name($0) < name($1) }) {
-                addApplication(children, application, action)
-            }
-        }
-        if includeUser && includeSystem && !users.isEmpty && !systems.isEmpty {
-            children.addItem(NSMenuItem.separator())
-        }
-        if includeSystem {
-            for application in systems.sorted(by: { name($0) < name($1) }) {
-                addApplication(children, application, action)
-            }
-        }
-        if children.items.isEmpty {
-            let empty = NSMenuItem(title: "No Applications", action: nil, keyEquivalent: "")
-            empty.isEnabled = false
-            children.addItem(empty)
-        }
-        parent.submenu = children
-        return parent
+    @discardableResult
+    private func addSubmenuItem(_ menu: NSMenu, _ title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        menu.addItem(item)
+        return item
     }
 
-    private func deleteSubmenu() -> NSMenuItem {
-        let parent = NSMenuItem(title: "Delete App", action: nil, keyEquivalent: "")
-        let children = NSMenu(title: "Delete App")
-        let deletable = applications.filter { ($0["deletable"] as? Bool) == true }
-        for application in deletable.sorted(by: { name($0) < name($1) }) {
-            addApplication(children, application, #selector(deleteApp(_:)))
+    private func applicationsMenu(title: String, action: Selector, include: ([String: Any]) -> Bool) -> NSMenu {
+        let menu = NSMenu(title: title)
+        switch applicationState {
+        case .loading:
+            menu.addItem(disabledItem("Loading…"))
+        case .failed(let reason):
+            let failure = disabledItem("Applications Could Not Be Loaded")
+            failure.toolTip = reason
+            menu.addItem(failure)
+            let retry = NSMenuItem(title: "Try Again", action: #selector(reloadApplications(_:)), keyEquivalent: "")
+            retry.target = self
+            menu.addItem(retry)
+        case .loaded:
+            let listed = applications.filter(include)
+            let users = listed.filter { ($0["type"] as? String) == "User" }
+            let systems = listed.filter { ($0["type"] as? String) == "System" }
+            if listed.isEmpty {
+                menu.addItem(disabledItem("No Applications"))
+            }
+            for application in users.sorted(by: { name($0) < name($1) }) {
+                addApplication(menu, application, action)
+            }
+            if !users.isEmpty && !systems.isEmpty {
+                menu.addItem(NSMenuItem.separator())
+            }
+            for application in systems.sorted(by: { name($0) < name($1) }) {
+                addApplication(menu, application, action)
+            }
         }
-        parent.submenu = children
-        return parent
+        return menu
+    }
+
+    private func disabledItem(_ title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        return item
     }
 
     private func addApplication(_ menu: NSMenu, _ application: [String: Any], _ action: Selector) {
@@ -154,26 +198,38 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         (application["name"] as? String) ?? (application["identifier"] as? String) ?? ""
     }
 
-    private func run(_ operation: String, _ arguments: [String: Any], failure: String) {
+    private func run(_ operation: String, _ arguments: [String: Any], failure: String, changesApplications: Bool = false) {
         var request = arguments
         request["session"] = session.id
+        let id = session.id
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let reply = try? Client.object(operation, request)
-            let ok = (reply?["ok"] as? Bool) ?? (reply != nil)
+            let result = Result { try Client.object(operation, request) }
             DispatchQueue.main.async {
+                DeviceStateStore.shared.refresh(id)
+                if changesApplications {
+                    SessionActivity.applicationsChanged(id)
+                }
                 guard let self else { return }
-                DeviceStateStore.shared.refresh(self.session.id)
-                guard !ok else { return }
-                let alert = NSAlert()
-                alert.messageText = failure
-                alert.informativeText = (reply?["error"] as? String) ?? ""
-                alert.addButton(withTitle: "OK")
-                if let window = self.window {
-                    alert.beginSheetModal(for: window) { _ in }
-                } else {
-                    alert.runModal()
+                switch result {
+                case .success(let reply):
+                    guard reply.flag("ok") == false else { return }
+                    self.fail(failure, reply.text("error") ?? "")
+                case .failure(let error):
+                    self.fail(failure, error.localizedDescription)
                 }
             }
+        }
+    }
+
+    private func fail(_ title: String, _ reason: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = reason.isEmpty ? "The emulator gave no reason." : reason
+        alert.addButton(withTitle: "OK")
+        if let window {
+            alert.beginSheetModal(for: window) { _ in }
+        } else {
+            alert.runModal()
         }
     }
 
@@ -226,7 +282,11 @@ final class SessionMenu: NSObject, NSMenuDelegate {
 
     @objc private func openApp(_ sender: NSMenuItem) {
         guard let identifier = sender.representedObject as? String else { return }
-        run("launch-app", ["identifier": identifier], failure: "The application could not be opened.")
+        run("launch-app", ["identifier": identifier], failure: "The application could not be opened.", changesApplications: true)
+    }
+
+    @objc private func reloadApplications(_ sender: Any?) {
+        refreshApplications()
     }
 
     @objc private func deleteApp(_ sender: NSMenuItem) {
@@ -239,7 +299,7 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         alert.buttons.first?.hasDestructiveAction = true
         let proceed = { [weak self] (response: NSApplication.ModalResponse) in
             guard response == .alertFirstButtonReturn, let self else { return }
-            self.run("delete-app", ["identifier": identifier], failure: "The application could not be deleted.")
+            self.run("delete-app", ["identifier": identifier], failure: "The application could not be deleted.", changesApplications: true)
         }
         if let window {
             alert.beginSheetModal(for: window, completionHandler: proceed)
@@ -260,10 +320,14 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         alert.addButton(withTitle: "Cancel")
         alert.buttons.first?.hasDestructiveAction = true
         let id = session.id
-        let proceed = { (response: NSApplication.ModalResponse) in
+        let proceed = { [weak self] (response: NSApplication.ModalResponse) in
             guard response == .alertFirstButtonReturn else { return }
             DispatchQueue.global(qos: .userInitiated).async {
-                _ = try? Client.object("stop", ["session": id])
+                let result = Result { try Client.object("stop", ["session": id]) }
+                DispatchQueue.main.async {
+                    guard case .failure(let error) = result else { return }
+                    self?.fail("The session could not be stopped.", error.localizedDescription)
+                }
             }
         }
         if let window {

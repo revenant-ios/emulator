@@ -166,7 +166,7 @@ final class SessionListController: NSWindowController, NSWindowDelegate, NSColle
                     onOpen: { [weak self] in self?.open(session) },
                     onDetails: { [weak self] in self?.showSelectedDetails(nil) })
                 menus[session.id] = handler
-                handler.loadApplications { }
+                handler.refreshApplications()
             }
             if changed {
                 collection.reloadData()
