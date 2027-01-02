@@ -26,6 +26,7 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
     private var menuHandler: SessionMenu?
     private let captionHeight: CGFloat = 34
     private var connection: Int?
+    private var framesSubscribed = true
     private var screenSize = CGSize.zero
     private var reader: Thread?
     private var ended = false
@@ -57,6 +58,8 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         frameView.menuProvider = { [weak self] in self?.menuHandler?.menu(grid: false) }
         NotificationCenter.default.addObserver(self, selector: #selector(activityChanged(_:)),
                                                name: SessionActivity.didChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(occlusionChanged(_:)),
+                                               name: NSWindow.didChangeOcclusionStateNotification, object: window)
         frameView.registerForDraggedTypes(PackageDrop.pasteboardTypes)
         frameView.onDrop = { [weak self] urls in
             guard let self else { return }
@@ -109,6 +112,24 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
         fatalError("LiveSessionController is created in code only")
     }
 
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    private var isVisible: Bool {
+        window?.occlusionState.contains(.visible) ?? false
+    }
+
+    @objc private func occlusionChanged(_ notification: Notification) {
+        setFramesSubscribed(isVisible)
+    }
+
+    private func setFramesSubscribed(_ on: Bool) {
+        guard connection != nil, framesSubscribed != on else { return }
+        framesSubscribed = on
+        request(on ? "subscribe frames 10" : "unsubscribe frames")
+    }
+
     private func connect() {
         let id = session.id
         control.async {
@@ -141,6 +162,9 @@ final class LiveSessionController: NSWindowController, NSWindowDelegate, NSMenuI
             return
         }
         self.connection = connection
+        if !isVisible {
+            setFramesSubscribed(false)
+        }
         let thread = Thread { [weak self] in
             LiveSessionController.pump(connection) { event in
                 DispatchQueue.main.async {
