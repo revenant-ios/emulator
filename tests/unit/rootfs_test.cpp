@@ -5,9 +5,11 @@
 #include "session_client/client.hpp"
 #include "session_client/rootfs.hpp"
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cstdio>
+#include <functional>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -57,6 +59,7 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "usage: rootfs_test FOLDER\n");
         return 2;
     }
+    alarm(60);
     const auto base = std::filesystem::absolute(argv[1]);
     std::filesystem::remove_all(base);
     const auto root = base / "rootfs";
@@ -126,6 +129,25 @@ int main(int argc, char** argv)
 
     folder.rename("outside/evil", "outside/renamed");
     CHECK(text_of(root / "outside/renamed") == "pwn");
+
+    const auto fifo = root / "private/var/mobile/fifo-result";
+    CHECK(::mkfifo(fifo.c_str(), 0600) == 0);
+    CHECK(refused([&] { static_cast<void>(folder.read_file("private/var/mobile/fifo-result")); }));
+    CHECK(refused([&] { folder.write_file("private/var/mobile/fifo-result", "x"); }));
+    CHECK(std::filesystem::is_fifo(fifo));
+    CHECK(refused([&] { folder.copy_file(fifo, "private/var/mobile/fifo-copy", 0644); }));
+
+    folder.write_file("private/var/mobile/shrink", "a much longer first text");
+    folder.write_file("private/var/mobile/shrink", "short");
+    CHECK(folder.read_file("private/var/mobile/shrink") == std::optional<std::string> { "short" });
+
+    {
+        std::ofstream big { root / "private/var/mobile/big", std::ios::binary };
+        std::string block(1024 * 1024, 'x');
+        for (int index = 0; index < 17; ++index)
+            big << block;
+    }
+    CHECK(refused([&] { static_cast<void>(folder.read_file("private/var/mobile/big")); }));
 
     CHECK(refused([&] { folder.read_file("loop/anything"); }));
     CHECK(refused([&] { folder.write_file("private/var/mobile/file.txt/child", "x"); }));

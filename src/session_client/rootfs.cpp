@@ -26,6 +26,7 @@ namespace {
 
     constexpr int maximum_links = 40;
     constexpr std::size_t copy_chunk = 64U * 1024U;
+    constexpr std::size_t maximum_read_bytes = 16U * 1024U * 1024U;
 
     class Descriptor {
     public:
@@ -205,9 +206,14 @@ namespace {
         if (existing && S_ISLNK(existing->st_mode) && ::unlinkat(location.directory.get(), location.name.c_str(), 0) != 0)
             throw ClientError { "cannot replace the link " + location.host.string() + ": " + std::strerror(errno) };
         Descriptor file { ::openat(location.directory.get(), location.name.c_str(),
-            O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600) };
+            O_WRONLY | O_CREAT | O_NONBLOCK | O_NOFOLLOW, 0600) };
         if (file.get() < 0)
             throw ClientError { "cannot write " + location.host.string() + ": " + std::strerror(errno) };
+        struct stat status { };
+        if (::fstat(file.get(), &status) != 0 || !S_ISREG(status.st_mode))
+            throw ClientError { "cannot write " + location.host.string() + ": it is not a regular file" };
+        if (::ftruncate(file.get(), 0) != 0)
+            throw ClientError { "cannot truncate " + location.host.string() + ": " + std::strerror(errno) };
         if (::fchmod(file.get(), mode) != 0)
             throw ClientError { "cannot set the mode of " + location.host.string() + ": " + std::strerror(errno) };
         return file;
@@ -277,7 +283,7 @@ std::optional<std::string> RootFolder::read_file(std::string_view guest) const
     const auto& location = *found;
     if (location.name.empty())
         throw ClientError { "cannot read " + location.host.string() + ": it is a folder" };
-    Descriptor file { ::openat(location.directory.get(), location.name.c_str(), O_RDONLY | O_NOFOLLOW) };
+    Descriptor file { ::openat(location.directory.get(), location.name.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW) };
     if (file.get() < 0) {
         if (errno == ENOENT)
             return std::nullopt;
@@ -296,6 +302,8 @@ std::optional<std::string> RootFolder::read_file(std::string_view guest) const
             throw ClientError { "cannot read " + location.host.string() + ": " + std::strerror(errno) };
         if (count == 0)
             break;
+        if (text.size() + static_cast<std::size_t>(count) > maximum_read_bytes)
+            throw ClientError { location.host.string() + " is longer than 16 MiB, so it is refused" };
         text.append(buffer, static_cast<std::size_t>(count));
     }
     return text;
@@ -338,7 +346,7 @@ void RootFolder::write_file(std::string_view guest, std::string_view bytes, mode
 
 void RootFolder::copy_file(const std::filesystem::path& source, std::string_view guest, mode_t mode) const
 {
-    Descriptor input { ::open(source.c_str(), O_RDONLY | O_NOFOLLOW) };
+    Descriptor input { ::open(source.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW) };
     if (input.get() < 0)
         throw ClientError { "cannot read " + source.string() + ": " + std::strerror(errno) };
     struct stat status { };
