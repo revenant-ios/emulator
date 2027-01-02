@@ -1429,22 +1429,6 @@ GuestAnswer delete_application(const SessionRecord& session, std::string_view bu
     return ask_guest(session, "kind=delete\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
 }
 
-GuestAnswer quit_application(const SessionRecord& session, std::string_view bundle_identifier,
-    std::chrono::milliseconds timeout)
-{
-    check_control_text("bundle identifier", bundle_identifier);
-    leave_front(session, bundle_identifier, timeout);
-    return ask_guest(session, "kind=quit\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
-}
-
-GuestAnswer delete_application(const SessionRecord& session, std::string_view bundle_identifier,
-    std::chrono::milliseconds timeout)
-{
-    check_control_text("bundle identifier", bundle_identifier);
-    leave_front(session, bundle_identifier, timeout);
-    return ask_guest(session, "kind=delete\nidentifier=" + std::string { bundle_identifier } + "\n", timeout);
-}
-
 std::optional<DeviceState> device_state(const SessionRecord& session, std::chrono::milliseconds timeout)
 {
     const auto answer = ask_guest(session, "kind=state\n", timeout, ".state");
