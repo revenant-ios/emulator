@@ -34,6 +34,8 @@ func testApplicationListOrder() {
         menu.applications.compactMap { $0["name"] as? String }
     }
     menu.refreshApplications()
+    pump(until: { counter.current == 1 }, seconds: 10)
+    expect(counter.current == 1, "the older request has reached the emulator")
     menu.refreshApplications()
     pump(until: { names() == ["New"] }, seconds: 10)
     expect(names() == ["New"], "the reply to the newer request is applied")
